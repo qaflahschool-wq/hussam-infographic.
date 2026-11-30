@@ -1,4 +1,4 @@
-import{beforeAll,describe,it,expect}from"vitest";
+import{beforeAll,describe,it,expect,vi}from"vitest";
 import{env}from"cloudflare:workers";
 import{applyD1Migrations}from"cloudflare:test";
 import{app,analysisSchema}from"../server/index";
@@ -11,4 +11,33 @@ it("redeems one activation code exactly once across concurrent D1 batches",async
 it("returns a safe missing_api_key diagnostic before reserving a free lesson",async()=>{const bindings={DB:db,ASSETS:{fetch:async()=>new Response("")},GEMINI_API_KEY:"   ",OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:"test-session-secret"} as any;const boot=await app.request("https://example.test/api/device/bootstrap",{method:"POST"},bindings);const cookie=(boot.headers.get("Set-Cookie")||"").split(";")[0];const response=await app.request("https://example.test/api/analyze",{method:"POST",headers:{"Content-Type":"application/json",Cookie:cookie},body:JSON.stringify({country:"اليمن",stage:"ثانوي",subject:"علوم",inputKind:"text",content:"نص الدرس التجريبي",strictTextbook:false})},bindings);const body:any=await response.json();expect(response.status).toBe(503);expect(body.diagnosticCode).toBe("missing_api_key");expect(body.error).toContain("مسؤول النظام")});
 it("blocks unauthenticated access to owner admin endpoints",async()=>{const response=await app.request("https://example.test/api/admin/stats",{method:"GET"},{DB:db,ASSETS:{fetch:async()=>new Response("")},GEMINI_API_KEY:"",OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:"test-session-secret"} as any);expect(response.status).toBe(401)});
 it("validates required source provenance and all exclusive learning sections",()=>{const good={title:"Lesson",subject:"Science",level:"Grade 8",summary:{simple:"A",simpleSource:"textbook",medium:"B",mediumSource:"textbook",quick:"C",quickSource:"textbook",definitions:[{text:"D",source:"textbook"}],laws:[{text:"L",source:"extra"}]},infographic:{type:"mindmap",title:"Map",nodes:[{label:"N",detail:"D",source:"textbook"}]},flashcards:[{front:"Q",back:"A",source:"textbook"}],quiz:[{type:"mcq",question:"Q",options:["A","B"],answer:"A",explanation:"Why",source:"textbook"}],examTraps:[{trap:"T",why:"W",avoid:"A",source:"extra"}],parentHelper:{simpleExplanation:"S",analogy:"X",source:"extra",questions:[{question:"1",answer:"A",source:"textbook"},{question:"2",answer:"B",source:"textbook"},{question:"3",answer:"C",source:"textbook"}]},cramCard:{ideas:[{text:"1",source:"textbook"},{text:"2",source:"textbook"},{text:"3",source:"textbook"}],keywords:[{text:"K",source:"textbook"}],warnings:[{text:"1",source:"textbook"},{text:"2",source:"textbook"},{text:"3",source:"textbook"}]},textbookOnly:true};expect(analysisSchema.safeParse(good).success).toBe(true);expect(analysisSchema.safeParse({...good,examTraps:undefined}).success).toBe(false)});
+
+it("protects Gemini status diagnostics for owner sessions and never returns the API key",async()=>{
+const secret="test-session-secret",apiKey="private-gemini-key",id="owner-"+rand(),expires=stamp+3600,token=id+"."+expires;
+const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+const sigBytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token)));
+const sig=btoa(String.fromCharCode(...sigBytes)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+const cookieValue=token+"."+sig,hashBytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(cookieValue)));
+const sessionHash=btoa(String.fromCharCode(...hashBytes)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+await db.prepare("INSERT INTO owner_sessions(id,session_hash,created_at,expires_at) VALUES(?,?,?,?)").bind(id,sessionHash,stamp,expires).run();
+const bindings={DB:db,ASSETS:{fetch:async()=>new Response("")},GEMINI_API_KEY:apiKey,OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:secret} as any;
+const denied=await app.request("https://example.test/api/admin/gemini-status",{method:"GET"},bindings);
+expect(denied.status).toBe(401);
+const models=Array.from({length:10},(_,i)=>({name:"models/gemini-"+(10-i)+"-flash",supportedGenerationMethods:["generateContent"]}));
+vi.stubGlobal("fetch",vi.fn().mockResolvedValue(new Response(JSON.stringify({models}),{status:200})));
+try{
+const response=await app.request("https://example.test/api/admin/gemini-status",{method:"GET",headers:{Cookie:"hi_owner="+cookieValue}},bindings);
+const body:any=await response.json();
+expect(response.status).toBe(200);
+expect(body.configured).toBe(true);
+expect(body.httpStatus).toBe(200);
+expect(body.models).toHaveLength(8);
+expect(body.models.every((name:string)=>!name.startsWith("models/"))).toBe(true);
+expect(JSON.stringify(body)).not.toContain(apiKey);
+}finally{
+vi.unstubAllGlobals();
+await db.prepare("DELETE FROM owner_sessions WHERE id=?").bind(id).run();
+}
+});
+
 });

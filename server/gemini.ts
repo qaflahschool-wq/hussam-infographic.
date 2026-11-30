@@ -1,12 +1,15 @@
 export const GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
 export type GeminiImage = { mimeType?: string; data: string };
-export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response";
-type ListedGeminiModel = { name?: string; supportedGenerationMethods?: string[] };
+export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response" | "models_list_400" | "models_list_401" | "models_list_403" | "models_list_404" | "models_list_429" | "models_list_5xx" | "models_list_network_error" | "models_list_invalid_response";
+export type ListedGeminiModel = { name?: string; supportedGenerationMethods?: string[] };
+export type GeminiModelListResult = { httpStatus: number | null; models: string[]; diagnosticCode?: string };
 
-// This cache is isolate-local (not persisted in D1/KV) and expires after ten minutes.
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedModel: { name: string; expiresAt: number } | undefined;
 
+export function cleanGeminiModelName(rawName: string): string {
+  return String(rawName || "").replace(/^models\//, "").trim();
+}
 export function cleanBase64(value: string): string {
   return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");
 }
@@ -30,24 +33,44 @@ export function diagnosticCodeForStatus(status: number): GeminiDiagnosticCode {
   if (status === 429) return "gemini_429";
   return status >= 500 ? "gemini_5xx" : "gemini_network_error";
 }
+function modelsListDiagnostic(status: number): string {
+  if (status === 400 || status === 401 || status === 403 || status === 404 || status === 429) return "models_list_" + status;
+  return status >= 500 ? "models_list_5xx" : "models_list_network_error";
+}
 export function rankAvailableGeminiModels(models: ListedGeminiModel[]): string[] {
   return models
     .filter((model) => Array.isArray(model.supportedGenerationMethods) && model.supportedGenerationMethods.includes("generateContent"))
-    .map((model) => String(model.name || "").replace(/^models\//, "").trim())
-    .filter((name) => !!name && /^gemini(?:-|$)/i.test(name) && !/(?:embedding|imagen|tts)/i.test(name))
+    .map((model) => cleanGeminiModelName(String(model.name || "")))
+    .filter((name) => !!name && /^(?:gemini(?:-|$)|gemma-3(?:-|$))/i.test(name) && !/(?:embedding|imagen|tts|aqa|veo)/i.test(name))
     .sort((a, b) => {
-      const score = (name: string) => (/^gemini/i.test(name) ? 100 : 0) + (/flash/i.test(name) ? 50 : 0);
-      return score(b) - score(a) || a.localeCompare(b);
+      const tier = (name: string) => /^gemini/i.test(name) && /flash/i.test(name) ? 0 : /^gemini/i.test(name) ? 1 : /^gemma-3/i.test(name) ? 2 : 3;
+      return tier(a) - tier(b) || a.localeCompare(b);
     });
 }
-async function discoverGeminiModels(apiKey: string, fetcher: typeof fetch): Promise<string[]> {
-  const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(apiKey), {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) return [];
-  const payload: any = await response.json().catch(() => null);
-  return rankAvailableGeminiModels(Array.isArray(payload?.models) ? payload.models : []);
+export async function listAvailableGeminiModels(apiKey: string, fetcher: typeof fetch = fetch): Promise<GeminiModelListResult> {
+  const key = String(apiKey || "").trim();
+  if (!key) return { httpStatus: null, models: [], diagnosticCode: "missing_api_key" };
+  let response: Response;
+  try {
+    response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models?key=" + encodeURIComponent(key), {
+      method: "GET", headers: { Accept: "application/json" },
+    });
+  } catch {
+    console.warn("[gemini/models-list]", "models_list_network_error", "network");
+    return { httpStatus: null, models: [], diagnosticCode: "models_list_network_error" };
+  }
+  if (!response.ok) {
+    const diagnosticCode = modelsListDiagnostic(response.status);
+    console.warn("[gemini/models-list]", diagnosticCode, response.status);
+    return { httpStatus: response.status, models: [], diagnosticCode };
+  }
+  try {
+    const payload: any = await response.json();
+    return { httpStatus: response.status, models: rankAvailableGeminiModels(Array.isArray(payload?.models) ? payload.models : []) };
+  } catch {
+    console.warn("[gemini/models-list]", "models_list_invalid_response", response.status);
+    return { httpStatus: response.status, models: [], diagnosticCode: "models_list_invalid_response" };
+  }
 }
 export async function generateWithFallback(
   apiKey: string,
@@ -62,22 +85,22 @@ export async function generateWithFallback(
   const now = Date.now();
   const cached = cachedModel && cachedModel.expiresAt > now ? cachedModel.name : undefined;
   if (cachedModel && !cached) cachedModel = undefined;
-  // A discovered model is tried first on subsequent requests; the three required IDs retain their order.
   const initialModels = [...new Set([...(cached && !(GEMINI_MODELS as readonly string[]).includes(cached) ? [cached] : []), ...GEMINI_MODELS])];
   const attempted = new Set<string>();
-
-  const attemptModel = async (model: string): Promise<{ text: string; model: string } | null> => {
-    attempted.add(model);
-    const isConfiguredModel = (GEMINI_MODELS as readonly string[]).includes(model);
+  const attemptModel = async (rawName: string): Promise<{ text: string; model: string } | null> => {
+    const cleanModel = cleanGeminiModelName(rawName);
+    if (!cleanModel || cleanModel.includes("/")) return null;
+    attempted.add(cleanModel);
+    const isConfiguredModel = (GEMINI_MODELS as readonly string[]).includes(cleanModel);
     let response: Response;
     try {
       const parts: any[] = [{ text: prompt }];
       for (const image of images) {
         const data = cleanBase64(image.data);
-        if (!data) continue;
-        parts.push({ inline_data: { mime_type: image.mimeType || "image/jpeg", data } });
+        if (data) parts.push({ inline_data: { mime_type: image.mimeType || "image/jpeg", data } });
       }
-      response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(key), {
+      const url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":generateContent?key=" + encodeURIComponent(key);
+      response = await fetcher(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 } }),
       });
@@ -87,7 +110,7 @@ export async function generateWithFallback(
       return null;
     }
     if (!response.ok) {
-      if (response.status === 404 && cachedModel?.name === model) cachedModel = undefined;
+      if (response.status === 404 && cachedModel?.name === cleanModel) cachedModel = undefined;
       const details = await response.clone().text().catch(() => "");
       lastStatus = /API_KEY_INVALID|API key not valid|invalid api key/i.test(details) ? 498 : response.status;
       lastCode = diagnosticCodeForStatus(lastStatus);
@@ -99,8 +122,8 @@ export async function generateWithFallback(
       const responseParts = payload?.candidates?.[0]?.content?.parts;
       const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
       if (text) {
-        cachedModel = { name: model, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
-        return { text, model };
+        cachedModel = { name: cleanModel, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
+        return { text, model: cleanModel };
       }
       lastStatus = 502; lastCode = "gemini_empty_response";
       if (isConfiguredModel) allInitialModelsWere404 = false;
@@ -110,22 +133,19 @@ export async function generateWithFallback(
     }
     return null;
   };
-
   for (const model of initialModels) {
     const result = await attemptModel(model);
     if (result) return result;
   }
-
-  // Discover only after all three configured IDs returned HTTP 404.
   if (allInitialModelsWere404) {
-    try {
-      const discovered = await discoverGeminiModels(key, fetcher);
-      for (const model of discovered.filter((name) => !attempted.has(name)).slice(0, 3)) {
-        const result = await attemptModel(model);
-        if (result) return result;
-      }
-    } catch {
-      // Preserve the last safe provider diagnostic; never expose API-key or response details.
+    const listed = await listAvailableGeminiModels(key, fetcher);
+    if (listed.diagnosticCode) {
+      const code = listed.diagnosticCode as GeminiDiagnosticCode;
+      throw new GeminiProviderError(code, listed.httpStatus || 502, "Gemini model listing failed: " + code);
+    }
+    for (const model of listed.models.filter((name) => !attempted.has(name)).slice(0, 3)) {
+      const result = await attemptModel(model);
+      if (result) return result;
     }
   }
   throw new GeminiProviderError(lastCode, lastStatus);
@@ -137,6 +157,7 @@ export function userFacingGeminiError(code: GeminiDiagnosticCode): string {
   if (code === "gemini_403") return "تعذّر الاتصال بخدمة الذكاء الاصطناعي. يرجى مراجعة صلاحية مفتاح Gemini لدى مسؤول النظام.";
   if (code === "gemini_400") return "لم تتمكن خدمة التحليل من قبول الطلب. تحقق من محتوى الملف ثم أعد المحاولة.";
   if (code === "gemini_404") return "لم يُعثر على نموذج متاح للتحليل في حساب Gemini. أبلغ مسؤول النظام للتحقق من صلاحية النماذج.";
+  if (code.startsWith("models_list_")) return "تعذّر قراءة قائمة نماذج Gemini. رمز التشخيص: " + code + ". تحقق من صلاحية المفتاح وإعدادات المشروع لدى مسؤول النظام.";
   if (code === "json_parse_error" || code === "gemini_empty_response") return "وصل رد غير مكتمل من خدمة التحليل. أعد المحاولة، وإذا تكرر الخطأ أبلغ مسؤول النظام.";
   return "تعذّر تحليل الدرس حالياً بسبب مشكلة في خدمة الذكاء الاصطناعي. حاول مجدداً بعد قليل.";
 }

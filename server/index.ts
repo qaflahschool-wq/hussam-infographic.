@@ -1,5 +1,5 @@
 import{Hono}from"hono";import{z}from"zod";
-import{generateWithFallback,parseGeminiJson,userFacingGeminiError,GeminiProviderError,type GeminiDiagnosticCode}from"./gemini";
+import{generateWithFallback,parseGeminiJson,userFacingGeminiError,GeminiProviderError,listAvailableGeminiModels,type GeminiDiagnosticCode}from"./gemini";
 export interface Env{DB:D1Database;ASSETS:Fetcher;GEMINI_API_KEY:string;OWNER_IDENTIFIER:string;OWNER_PASSWORD_HASH:string;SESSION_SECRET:string;GEMINI_MODEL?:string;FREE_MONTHLY_LIMIT?:string}
 const app=new Hono<{Bindings:Env}>(),te=new TextEncoder();
 const b64=(v:Uint8Array)=>btoa(String.fromCharCode(...v)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
@@ -59,6 +59,7 @@ console.error("[api/analyze] failure",diagnosticCode,error instanceof Error?erro
 return fail(userFacingGeminiError(diagnosticCode),status===429?429:status===400?400:status===413?413:502,diagnosticCode)
 }});
 app.use("/api/admin/*",async(c,n)=>{if(!await owner(c.req.raw,c.env))return fail("Unauthorized",401);await n()});
+app.get("/api/admin/gemini-status",async c=>{const configured=!!String(c.env.GEMINI_API_KEY||"").trim();if(!configured)return Response.json({configured:false,httpStatus:null,models:[],diagnosticCode:"missing_api_key"});const result=await listAvailableGeminiModels(c.env.GEMINI_API_KEY);return Response.json({configured:true,httpStatus:result.httpStatus,models:result.models.slice(0,8),...(result.diagnosticCode?{diagnosticCode:result.diagnosticCode}:{})})});
 app.get("/api/admin/prices",async c=>{const r=await c.env.DB.prepare("SELECT key,value FROM site_settings").all();return Response.json(Object.fromEntries((r.results||[]).map((v:any)=>[v.key,Number(v.value)])))});
 app.put("/api/admin/prices",async c=>{const b=await c.req.json<any>(),keys=["student_month_price","student_term_price","teacher_month_price","teacher_term_price"],q=keys.filter(k=>Number.isFinite(b[k])&&b[k]>=0&&b[k]<=100000).map(k=>c.env.DB.prepare("INSERT INTO site_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(k,String(b[k]),nowSec()));if(q.length)await c.env.DB.batch(q);return Response.json({ok:true})});
 app.get("/api/admin/stats",async c=>{const[a,b,d,e]=await Promise.all([c.env.DB.prepare("SELECT COUNT(*) n FROM usage_logs").first<any>(),c.env.DB.prepare("SELECT COUNT(*) n FROM usage_logs WHERE created_at>=strftime('%s','now','start of month')").first<any>(),c.env.DB.prepare("SELECT COUNT(*) n FROM subscriptions WHERE expires_at>strftime('%s','now')").first<any>(),c.env.DB.prepare("SELECT COUNT(*) n FROM activation_codes WHERE redeemed_at IS NULL").first<any>()]);return Response.json({total:a?.n||0,month:b?.n||0,active:d?.n||0,unusedCodes:e?.n||0})});
