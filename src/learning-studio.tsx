@@ -61,7 +61,7 @@ function Quiz({items,lessonTitle}:{items:any[];lessonTitle:string}){
  useEffect(()=>()=>StopSpeech(),[]);
  if(!items.length)return <p className="empty-state">لا توجد أسئلة في هذا الاختبار.</p>;
  const reset=()=>{setAnswers({});setDone(false);setStarted(0);setElapsed(0)};
- const answer=(i:number,j:number)=>{if(done||answers[i]!==undefined)return;if(!started)setStarted(Date.now());setAnswers(v=>({...v,[i]:j}))};
+ const answer=(i:number,j:number)=>{if(done||answers[i]!==undefined)return;const now=Date.now();if(!started)setStarted(now);setAnswers(v=>({...v,[i]:j}));if(Object.keys(answers).length+1>=items.length){setElapsed(started?Math.floor((now-started)/1000):0);setDone(true)}};
  const completed=done||Object.keys(answers).length===items.length;
  const timeLabel=elapsed+" ثانية";
  const challengeUrl=()=>{const msg="🏆 تحدّي حسام التعليمي!\\nالدرس: "+lessonTitle+"\\nدرجتي: "+score+" من "+items.length+"\\nالوقت: "+timeLabel+"\\nأتحداك تحقق نتيجة أفضل! جرّب المنصة بنفسك: https://hussam-infographic.alshakliamohammed04.workers.dev/";window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank","noopener,noreferrer")};
