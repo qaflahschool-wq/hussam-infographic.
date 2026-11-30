@@ -66,3 +66,7 @@ a{color:#14251e!important;text-decoration:none!important}
  .print-area:after{content:"إنتاج مكتبة أبوحسام الرقمية";display:block;text-align:center;color:#718078;font-size:8pt;border-top:1px solid #d9ddcf;padding-top:7px;margin-top:12px}
  .panel{background:#fff!important;color:#14251e!important;border:0!important;box-shadow:none!important;padding:0!important}
 }
+
+.print-brand{font-size:8pt!important;color:#d4af37!important;font-weight:700;letter-spacing:.4px}
+.print-edition{display:inline-block!important;margin:8px auto!important;padding:4px 14px!important;border:1px solid #d4af37!important;border-radius:99px!important;color:#d4af37!important;font-weight:800!important}
+@media print{.print-area .print-only p,.print-area .print-only b,.print-area .print-only strong{unicode-bidi:plaintext}.print-area .print-only article{orphans:3;widows:3}.print-area .print-only h2{break-after:avoid;page-break-after:avoid}.print-area .print-only article:has(p){break-inside:avoid-page}.print-area .print-only .answer{unicode-bidi:plaintext}}
