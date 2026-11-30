@@ -3,16 +3,16 @@ export type GeminiImage = { mimeType?: string; data: string };
 export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response";
 type ListedGeminiModel = { name?: string; supportedGenerationMethods?: string[] };
 
-// This cache lives only in the current Worker isolate and expires automatically.
+// This cache is isolate-local (not persisted in D1/KV) and expires after ten minutes.
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedModel: { name: string; expiresAt: number } | undefined;
 
 export function cleanBase64(value: string): string {
-  return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\\s/g, "");
+  return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");
 }
 export function parseGeminiJson(value: string): unknown {
-  const cleaned = String(value || "").trim().replace(/^\\uFEFF/, "")
-    .replace(/^\\x60{3}(?:json)?\\s*/i, "").replace(/\\s*\\x60{3}$/i, "").trim();
+  const cleaned = String(value || "").trim().replace(/^\uFEFF/, "")
+    .replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
   const first = cleaned.indexOf("{"), last = cleaned.lastIndexOf("}");
   if (first < 0 || last < first) throw new SyntaxError("Gemini response did not contain a JSON object");
   return JSON.parse(cleaned.slice(first, last + 1));
@@ -33,7 +33,7 @@ export function diagnosticCodeForStatus(status: number): GeminiDiagnosticCode {
 export function rankAvailableGeminiModels(models: ListedGeminiModel[]): string[] {
   return models
     .filter((model) => Array.isArray(model.supportedGenerationMethods) && model.supportedGenerationMethods.includes("generateContent"))
-    .map((model) => String(model.name || "").replace(/^models\\//, "").trim())
+    .map((model) => String(model.name || "").replace(/^models\//, "").trim())
     .filter((name) => !!name && /^gemini(?:-|$)/i.test(name) && !/(?:embedding|imagen|tts)/i.test(name))
     .sort((a, b) => {
       const score = (name: string) => (/^gemini/i.test(name) ? 100 : 0) + (/flash/i.test(name) ? 50 : 0);
@@ -62,6 +62,7 @@ export async function generateWithFallback(
   const now = Date.now();
   const cached = cachedModel && cachedModel.expiresAt > now ? cachedModel.name : undefined;
   if (cachedModel && !cached) cachedModel = undefined;
+  // A discovered model is tried first on subsequent requests; the three required IDs retain their order.
   const initialModels = [...new Set([...(cached && !(GEMINI_MODELS as readonly string[]).includes(cached) ? [cached] : []), ...GEMINI_MODELS])];
   const attempted = new Set<string>();
 
@@ -81,7 +82,9 @@ export async function generateWithFallback(
         body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 } }),
       });
     } catch {
-      lastStatus = 503; lastCode = "gemini_network_error"; if (isConfiguredModel) allInitialModelsWere404 = false; return null;
+      lastStatus = 503; lastCode = "gemini_network_error";
+      if (isConfiguredModel) allInitialModelsWere404 = false;
+      return null;
     }
     if (!response.ok) {
       const details = await response.clone().text().catch(() => "");
@@ -93,14 +96,16 @@ export async function generateWithFallback(
     try {
       const payload: any = await response.json();
       const responseParts = payload?.candidates?.[0]?.content?.parts;
-      const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\\n").trim() : "";
+      const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
       if (text) {
         cachedModel = { name: model, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
         return { text, model };
       }
-      lastStatus = 502; lastCode = "gemini_empty_response"; if (isConfiguredModel) allInitialModelsWere404 = false;
+      lastStatus = 502; lastCode = "gemini_empty_response";
+      if (isConfiguredModel) allInitialModelsWere404 = false;
     } catch {
-      lastStatus = 502; lastCode = "gemini_empty_response"; if (isConfiguredModel) allInitialModelsWere404 = false;
+      lastStatus = 502; lastCode = "gemini_empty_response";
+      if (isConfiguredModel) allInitialModelsWere404 = false;
     }
     return null;
   };
@@ -110,12 +115,11 @@ export async function generateWithFallback(
     if (result) return result;
   }
 
-  // Discovery is intentionally gated: only run when every configured model returned HTTP 404.
+  // Discover only after all three configured IDs returned HTTP 404.
   if (allInitialModelsWere404) {
     try {
       const discovered = await discoverGeminiModels(key, fetcher);
-      for (const model of discovered) {
-        if (attempted.has(model)) continue;
+      for (const model of discovered.filter((name) => !attempted.has(name)).slice(0, 3)) {
         const result = await attemptModel(model);
         if (result) return result;
       }
