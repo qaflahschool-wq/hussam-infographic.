@@ -62,7 +62,7 @@ export async function generateWithFallback(
   const now = Date.now();
   const cached = cachedModel && cachedModel.expiresAt > now ? cachedModel.name : undefined;
   if (cachedModel && !cached) cachedModel = undefined;
-  const initialModels = [...new Set([...(cached ? [cached] : []), ...GEMINI_MODELS])];
+  const initialModels = [...new Set([...(cached && !(GEMINI_MODELS as readonly string[]).includes(cached) ? [cached] : []), ...GEMINI_MODELS])];
   const attempted = new Set<string>();
 
   const attemptModel = async (model: string): Promise<{ text: string; model: string } | null> => {
@@ -80,13 +80,13 @@ export async function generateWithFallback(
         body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 } }),
       });
     } catch {
-      lastStatus = 503; lastCode = "gemini_network_error"; allInitialModelsWere404 = false; return null;
+      lastStatus = 503; lastCode = "gemini_network_error"; if (isConfiguredModel) allInitialModelsWere404 = false; return null;
     }
     if (!response.ok) {
       const details = await response.clone().text().catch(() => "");
       lastStatus = /API_KEY_INVALID|API key not valid|invalid api key/i.test(details) ? 498 : response.status;
       lastCode = diagnosticCodeForStatus(lastStatus);
-      if (response.status !== 404) allInitialModelsWere404 = false;
+      if (isConfiguredModel && response.status !== 404) allInitialModelsWere404 = false;
       return null;
     }
     try {
@@ -97,9 +97,9 @@ export async function generateWithFallback(
         cachedModel = { name: model, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
         return { text, model };
       }
-      lastStatus = 502; lastCode = "gemini_empty_response"; allInitialModelsWere404 = false;
+      lastStatus = 502; lastCode = "gemini_empty_response"; if (isConfiguredModel) allInitialModelsWere404 = false;
     } catch {
-      lastStatus = 502; lastCode = "gemini_empty_response"; allInitialModelsWere404 = false;
+      lastStatus = 502; lastCode = "gemini_empty_response"; if (isConfiguredModel) allInitialModelsWere404 = false;
     }
     return null;
   };
