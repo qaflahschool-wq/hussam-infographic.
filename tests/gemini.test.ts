@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, generateWithFallback, parseGeminiJson } from "../server/gemini";
+import { cleanBase64, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus } from "../server/gemini";
+import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
   it("sends inline_data with plain base64 and the correct mime_type", async () => {
