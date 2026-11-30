@@ -54,6 +54,10 @@ describe("Gemini image payload and model fallback", () => {
     expect(diagnosticCodeForStatus(429)).toBe("gemini_429");
   });
 
+  it("rejects a blank API key with a safe diagnostic code", async () => {
+    await expect(generateWithFallback("  ", "analyze")).rejects.toMatchObject({ diagnosticCode: "missing_api_key" });
+  });
+
   it("cleans fenced JSON before parsing", () => {
     expect(parseGeminiJson(' ```json\n{"answer":42}\n``` ')).toEqual({ answer: 42 });
   });
