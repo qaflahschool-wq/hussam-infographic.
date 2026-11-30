@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS } from "../server/gemini";
+import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels } from "../server/gemini";
 import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
@@ -67,12 +67,14 @@ describe("Gemini image payload and model fallback", () => {
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ models: [
         { name: "models/text-embedding-004", supportedGenerationMethods: ["generateContent"] },
         { name: "models/imagen-3.0-generate-002", supportedGenerationMethods: ["generateContent"] },
-        { name: "models/gemini-2.0-pro", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-3.0-pro-preview", supportedGenerationMethods: ["generateContent"] },
         { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
-        { name: "models/gemini-2.5-flash-exp", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-3.0-flash-preview", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemma-3-27b-it", supportedGenerationMethods: ["generateContent"] },
         { name: "models/gemini-2.5-flash-tts", supportedGenerationMethods: ["generateContent"] },
         { name: "models/gemini-no-generate", supportedGenerationMethods: ["embedContent"] },
       ] }), { status: 200 }))
@@ -80,12 +82,40 @@ describe("Gemini image payload and model fallback", () => {
         candidates: [{ content: { parts: [{ text: '{"discovered":true}' }] } }],
       }), { status: 200 }));
     const result = await generateWithFallback("discovery-key", "analyze", [], fetcher as unknown as typeof fetch);
-    expect(result.model).toBe("gemini-2.0-flash");
+    expect(result.model).toBe("gemini-3.0-flash-preview");
     expect(JSON.parse(result.text)).toEqual({ discovered: true });
     expect(fetcher).toHaveBeenCalledTimes(5);
     expect(String(fetcher.mock.calls[3][0])).toContain("/v1beta/models?key=discovery-key");
     expect(String(fetcher.mock.calls[4][0])).toContain("/gemini-2.0-flash:generateContent");
     expect(GEMINI_MODELS).toEqual(["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+  });
+
+
+  it("normalizes every model resource prefix and never creates a doubled models path", () => {
+    expect(cleanGeminiModelName("models/gemini-3.0-flash-preview")).toBe("gemini-3.0-flash-preview");
+    expect(cleanGeminiModelName("gemini-2.5-flash")).toBe("gemini-2.5-flash");
+    const ranked = rankAvailableGeminiModels([
+      { name: "models/gemma-3-27b-it", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-2.5-pro", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-3-flash-preview", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-2.0-flash-tts", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/imagen-3", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-embedding-001", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-aqa", supportedGenerationMethods: ["generateContent"] },
+      { name: "models/gemini-veo", supportedGenerationMethods: ["generateContent"] },
+    ]);
+    expect(ranked).toEqual(["gemini-3-flash-preview", "gemini-2.5-pro", "gemma-3-27b-it"]);
+    expect(ranked.every(name => !name.startsWith("models/"))).toBe(true);
+  });
+
+  it("keeps model-list HTTP errors distinct from generateContent 404 diagnostics", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response("404", { status: 404 }))
+      .mockResolvedValueOnce(new Response("404", { status: 404 }))
+      .mockResolvedValueOnce(new Response("404", { status: 404 }))
+      .mockResolvedValueOnce(new Response("403", { status: 403 }));
+    await expect(generateWithFallback("key", "prompt", [], fetcher as unknown as typeof fetch))
+      .rejects.toMatchObject({ diagnosticCode: "models_list_403", status: 403 });
   });
 
 });
