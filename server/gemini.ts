@@ -56,6 +56,7 @@ export async function listAvailableGeminiModels(apiKey: string, fetcher: typeof 
       method: "GET", headers: { Accept: "application/json" },
     });
   } catch {
+    console.warn("[gemini/models-list]", "models_list_network_error", "network");
     return { httpStatus: null, models: [], diagnosticCode: "models_list_network_error" };
   }
   if (!response.ok) {
@@ -67,6 +68,7 @@ export async function listAvailableGeminiModels(apiKey: string, fetcher: typeof 
     const payload: any = await response.json();
     return { httpStatus: response.status, models: rankAvailableGeminiModels(Array.isArray(payload?.models) ? payload.models : []) };
   } catch {
+    console.warn("[gemini/models-list]", "models_list_invalid_response", response.status);
     return { httpStatus: response.status, models: [], diagnosticCode: "models_list_invalid_response" };
   }
 }
