@@ -1,6 +1,6 @@
 export const GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
 export type GeminiImage = { mimeType?: string; data: string };
-export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response" | "models_list_400" | "models_list_401" | "models_list_403" | "models_list_404" | "models_list_429" | "models_list_5xx" | "models_list_network_error";
+export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response" | "models_list_400" | "models_list_401" | "models_list_403" | "models_list_404" | "models_list_429" | "models_list_5xx" | "models_list_network_error" | "models_list_invalid_response";
 export type ListedGeminiModel = { name?: string; supportedGenerationMethods?: string[] };
 export type GeminiModelListResult = { httpStatus: number | null; models: string[]; diagnosticCode?: string };
 
