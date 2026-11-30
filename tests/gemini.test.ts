@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from "vitest";
+import { cleanBase64, generateWithFallback, parseGeminiJson } from "../server/gemini";
+
+describe("Gemini image payload and model fallback", () => {
+  it("sends inline_data with plain base64 and the correct mime_type", async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+    }), { status: 200 }));
+    await generateWithFallback("test-key", "analyze", [{
+      mimeType: "image/jpeg",
+      data: "data:image/jpeg;base64,QUJDRA==",
+    }], fetcher as unknown as typeof fetch);
+    const request = JSON.parse(fetcher.mock.calls[0][1].body as string);
+    expect(request.contents[0].parts[1].inline_data).toEqual({
+      mime_type: "image/jpeg",
+      data: "QUJDRA==",
+    });
+    expect(cleanBase64("data:image/png;base64,QUJD")).toBe("QUJD");
+  });
+
+  it("falls through 404 and 429 models in the required order", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("busy", { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+      }), { status: 200 }));
+    const result = await generateWithFallback("test-key", "analyze", [], fetcher as unknown as typeof fetch);
+    expect(result.model).toBe("gemini-2.0-flash");
+    expect(fetcher.mock.calls.map(call => String(call[0]))).toEqual([
+      expect.stringContaining("/gemini-2.5-flash:"),
+      expect.stringContaining("/gemini-2.5-flash-lite:"),
+      expect.stringContaining("/gemini-2.0-flash:"),
+    ]);
+  });
+
+  it("cleans fenced JSON before parsing", () => {
+    expect(parseGeminiJson(' ```json\n{"answer":42}\n``` ')).toEqual({ answer: 42 });
+  });
+});
