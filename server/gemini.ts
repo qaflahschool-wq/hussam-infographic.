@@ -66,7 +66,7 @@ export async function generateWithFallback(
   const attempted = new Set<string>();
 
   const attemptModel = async (model: string): Promise<{ text: string; model: string } | null> => {
-    attempted.add(model);
+    attempted.add(model);\n    const isConfiguredModel = (GEMINI_MODELS as readonly string[]).includes(model);
     let response: Response;
     try {
       const parts: any[] = [{ text: prompt }];
