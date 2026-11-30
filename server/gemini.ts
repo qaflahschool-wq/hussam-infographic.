@@ -47,7 +47,7 @@ async function discoverGeminiModels(apiKey: string, fetcher: typeof fetch): Prom
   });
   if (!response.ok) return [];
   const payload: any = await response.json().catch(() => null);
-  return rankAvailableGeminiModels(Array.isArray(payload?.models) ? payload.models : []).slice(0, 3);
+  return rankAvailableGeminiModels(Array.isArray(payload?.models) ? payload.models : []);
 }
 export async function generateWithFallback(
   apiKey: string,
