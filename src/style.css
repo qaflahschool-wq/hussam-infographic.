@@ -70,3 +70,5 @@ a{color:#14251e!important;text-decoration:none!important}
 .print-brand{font-size:8pt!important;color:#d4af37!important;font-weight:700;letter-spacing:.4px}
 .print-edition{display:inline-block!important;margin:8px auto!important;padding:4px 14px!important;border:1px solid #d4af37!important;border-radius:99px!important;color:#d4af37!important;font-weight:800!important}
 @media print{.print-area .print-only p,.print-area .print-only b,.print-area .print-only strong{unicode-bidi:plaintext}.print-area .print-only article{orphans:3;widows:3}.print-area .print-only h2{break-after:avoid;page-break-after:avoid}.print-area .print-only article:has(p){break-inside:avoid-page}.print-area .print-only .answer{unicode-bidi:plaintext}}
+
+@media print{.print-area .student-options{display:none!important}[data-print-mode="student"] .print-area .student-options{display:block!important;font-size:9pt!important;letter-spacing:1px;color:#054a39!important;border:1px dashed #b5c2b7;border-radius:5px;padding:6px 8px;margin-top:5px}[data-print-mode="teacher"] .print-area .student-options{display:none!important}}
