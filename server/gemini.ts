@@ -34,7 +34,7 @@ export async function generateWithFallback(
       lastStatus = 503;
       continue;
     }
-    if (!response.ok) { lastStatus = response.status; continue; }
+    if (!response.ok) { const details = await response.clone().text().catch(() => ""); lastStatus = /API_KEY_INVALID|API key not valid|invalid api key/i.test(details) ? 498 : response.status; continue; }
     try {
       const payload: any = await response.json();
       const text = payload?.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("").trim();
@@ -47,7 +47,7 @@ export async function generateWithFallback(
 export function userFacingGeminiError(status: number): string {
   if (status === 413) return "حجم الصور أو الملفات كبير جداً. قلّل عدد الصور أو أعد رفعها بدقة أقل.";
   if (status === 429) return "يوجد ضغط مؤقت على خدمة التحليل. انتظر قليلاً ثم أعد المحاولة.";
-  if (status === 401 || status === 403) return "تعذّر الاتصال بخدمة الذكاء الاصطناعي. يرجى مراجعة إعدادات مفتاح Gemini لدى مسؤول النظام.";
+  if (status === 401 || status === 403 || status === 498) return "تعذّر الاتصال بخدمة الذكاء الاصطناعي. يرجى مراجعة إعدادات مفتاح Gemini لدى مسؤول النظام.";
   if (status === 400) return "تعذّر قبول محتوى الملف. تحقق من الصور أو صفحات PDF ثم أعد المحاولة.";
   return "تعذّر تحليل الدرس حالياً بسبب مشكلة في خدمة الذكاء الاصطناعي. حاول مجدداً بعد قليل.";
 }
