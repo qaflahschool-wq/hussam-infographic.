@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus } from "../server/gemini";
+import { cleanBase64, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS } from "../server/gemini";
 import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
@@ -20,7 +20,7 @@ describe("Gemini image payload and model fallback", () => {
     expect(request.generationConfig).toEqual({ responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 });
   });
 
-  it("falls through 404 and 429 models in the required order", async () => {
+  it("falls through configured models in the required order", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(new Response("busy", { status: 429 }))
@@ -28,11 +28,11 @@ describe("Gemini image payload and model fallback", () => {
         candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
       }), { status: 200 }));
     const result = await generateWithFallback("test-key", "analyze", [], fetcher as unknown as typeof fetch);
-    expect(result.model).toBe("gemini-2.0-flash");
+    expect(result.model).toBe("gemini-2.5-flash-lite");
     expect(fetcher.mock.calls.map(call => String(call[0]))).toEqual([
+      expect.stringContaining("/gemini-flash-latest:"),
       expect.stringContaining("/gemini-2.5-flash:"),
       expect.stringContaining("/gemini-2.5-flash-lite:"),
-      expect.stringContaining("/gemini-2.0-flash:"),
     ]);
   });
 
@@ -61,4 +61,31 @@ describe("Gemini image payload and model fallback", () => {
   it("cleans fenced JSON before parsing", () => {
     expect(parseGeminiJson(' ```json\n{"answer":42}\n``` ')).toEqual({ answer: 42 });
   });
+
+  it("discovers an available flash model after all configured model IDs return 404", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [
+        { name: "models/text-embedding-004", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/imagen-3.0-generate-002", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.0-pro", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash-exp", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash-tts", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-no-generate", supportedGenerationMethods: ["embedContent"] },
+      ] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"discovered":true}' }] } }],
+      }), { status: 200 }));
+    const result = await generateWithFallback("discovery-key", "analyze", [], fetcher as unknown as typeof fetch);
+    expect(result.model).toBe("gemini-2.0-flash");
+    expect(JSON.parse(result.text)).toEqual({ discovered: true });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(String(fetcher.mock.calls[3][0])).toContain("/v1beta/models?key=discovery-key");
+    expect(String(fetcher.mock.calls[4][0])).toContain("/gemini-2.0-flash:generateContent");
+    expect(GEMINI_MODELS).toEqual(["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+  });
+
 });
