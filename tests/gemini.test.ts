@@ -61,4 +61,31 @@ describe("Gemini image payload and model fallback", () => {
   it("cleans fenced JSON before parsing", () => {
     expect(parseGeminiJson(' ```json\n{"answer":42}\n``` ')).toEqual({ answer: 42 });
   });
+
+  it("discovers an available flash model after all configured model IDs return 404", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response("not found", { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ models: [
+        { name: "models/text-embedding-004", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/imagen-3.0-generate-002", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.0-pro", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.0-flash", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash-exp", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash-tts", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-no-generate", supportedGenerationMethods: ["embedContent"] },
+      ] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: '{"discovered":true}' }] } }],
+      }), { status: 200 }));
+    const result = await generateWithFallback("discovery-key", "analyze", [], fetcher as unknown as typeof fetch);
+    expect(result.model).toBe("gemini-2.5-flash-exp");
+    expect(JSON.parse(result.text)).toEqual({ discovered: true });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(String(fetcher.mock.calls[3][0])).toContain("/v1beta/models?key=discovery-key");
+    expect(String(fetcher.mock.calls[4][0])).toContain("/gemini-2.5-flash-exp:generateContent");
+    expect(GEMINI_MODELS).toEqual(["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
+  });
+
 });
