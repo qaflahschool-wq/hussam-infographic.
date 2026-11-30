@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, generateWithFallback, parseGeminiJson } from "../server/gemini";
+import { cleanBase64, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus } from "../server/gemini";
+import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
   it("sends inline_data with plain base64 and the correct mime_type", async () => {
@@ -16,6 +17,7 @@ describe("Gemini image payload and model fallback", () => {
       data: "QUJDRA==",
     });
     expect(cleanBase64("data:image/png;base64,QUJD")).toBe("QUJD");
+    expect(request.generationConfig).toEqual({ responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 });
   });
 
   it("falls through 404 and 429 models in the required order", async () => {
@@ -32,6 +34,28 @@ describe("Gemini image payload and model fallback", () => {
       expect.stringContaining("/gemini-2.5-flash-lite:"),
       expect.stringContaining("/gemini-2.0-flash:"),
     ]);
+  });
+
+  it("normalizes fenced JSON with missing optional nested fields", () => {
+    const parsed = parseGeminiJson(' ```json\\n{"title":"درس","summary":{"simple":"مفهوم"},"infographic":{"nodes":[{"label":"عنوان"}]}}\\n``` ');
+    const normalized = normalizeAnalysis(parsed);
+    expect(analysisSchema.safeParse(normalized).success).toBe(true);
+    expect(normalized.summary.medium).toBe("");
+    expect(normalized.infographic.type).toBe("mindmap");
+    expect(normalized.parentHelper.questions).toHaveLength(3);
+    expect(normalized.cramCard.ideas).toHaveLength(3);
+    expect(normalized.cramCard.warnings).toHaveLength(3);
+  });
+
+  it("maps Gemini provider errors to safe diagnostic codes", () => {
+    expect(diagnosticCodeForStatus(400)).toBe("gemini_400");
+    expect(diagnosticCodeForStatus(403)).toBe("gemini_403");
+    expect(diagnosticCodeForStatus(404)).toBe("gemini_404");
+    expect(diagnosticCodeForStatus(429)).toBe("gemini_429");
+  });
+
+  it("rejects a blank API key with a safe diagnostic code", async () => {
+    await expect(generateWithFallback("  ", "analyze")).rejects.toMatchObject({ diagnosticCode: "missing_api_key" });
   });
 
   it("cleans fenced JSON before parsing", () => {
