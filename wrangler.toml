@@ -1,0 +1,17 @@
+name="hussam-infographic"
+main="server/index.ts"
+compatibility_date="2026-11-30"
+compatibility_flags=["nodejs_compat"]
+[assets]
+directory="./dist"
+binding="ASSETS"
+run_worker_first=["/api/*"]
+[[d1_databases]]
+binding="DB"
+database_name="hussam-infographic"
+database_id="1baef5ae-b7de-4799-8079-6b52d847da3d"
+migrations_dir="migrations"
+[vars]
+FREE_MONTHLY_LIMIT="3"
+GEMINI_MODEL="gemini-2.5-flash"
+# Worker Secrets only: GEMINI_API_KEY, OWNER_IDENTIFIER, OWNER_PASSWORD_HASH, SESSION_SECRET
