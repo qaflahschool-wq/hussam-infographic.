@@ -16,7 +16,7 @@
       "vite/client",
       "@cloudflare/workers-types",
       "vitest/globals",
-      "@cloudflare/vitest-pool-workers/types"
+      "@cloudflare/vitest-plugin/types"
     ]
   },
   "include": [
