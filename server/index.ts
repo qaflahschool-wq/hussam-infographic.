@@ -1,5 +1,5 @@
 import{Hono}from"hono";import{z}from"zod";
-interface Env{DB:D1Database;ASSETS:Fetcher;GEMINI_API_KEY:string;OWNER_IDENTIFIER:string;OWNER_PASSWORD_HASH:string;SESSION_SECRET:string;GEMINI_MODEL?:string;FREE_MONTHLY_LIMIT?:string}
+export interface Env{DB:D1Database;ASSETS:Fetcher;GEMINI_API_KEY:string;OWNER_IDENTIFIER:string;OWNER_PASSWORD_HASH:string;SESSION_SECRET:string;GEMINI_MODEL?:string;FREE_MONTHLY_LIMIT?:string}
 const app=new Hono<{Bindings:Env}>(),te=new TextEncoder();
 const b64=(v:Uint8Array)=>btoa(String.fromCharCode(...v)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
 const un64=(s:string)=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/")+"=".repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
