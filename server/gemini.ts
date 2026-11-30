@@ -7,6 +7,10 @@ export type GeminiModelListResult = { httpStatus: number | null; models: string[
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedModel: { name: string; expiresAt: number } | undefined;
 
+export function resetGeminiModelCache(): void {
+  cachedModel = undefined;
+}
+
 export function cleanGeminiModelName(rawName: string): string {
   return String(rawName || "").replace(/^models\//, "").trim();
 }
