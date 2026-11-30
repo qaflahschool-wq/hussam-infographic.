@@ -87,6 +87,7 @@ export async function generateWithFallback(
       return null;
     }
     if (!response.ok) {
+      if (response.status === 404 && cachedModel?.name === model) cachedModel = undefined;
       const details = await response.clone().text().catch(() => "");
       lastStatus = /API_KEY_INVALID|API key not valid|invalid api key/i.test(details) ? 498 : response.status;
       lastCode = diagnosticCodeForStatus(lastStatus);
