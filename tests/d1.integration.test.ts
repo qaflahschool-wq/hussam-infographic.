@@ -40,6 +40,42 @@ await db.prepare("DELETE FROM owner_sessions WHERE id=?").bind(id).run();
 }
 });
 
+
+it("runs an actual generateContent probe only for an authenticated owner and redacts the API key",async()=>{
+const secret="test-session-secret",apiKey="private-gemini-probe-key",id="probe-owner-"+rand(),expires=stamp+3600,token=id+"."+expires;
+const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+const sigBytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(token)));
+const sig=btoa(String.fromCharCode(...sigBytes)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+const cookieValue=token+"."+sig,hashBytes=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(cookieValue)));
+const sessionHash=btoa(String.fromCharCode(...hashBytes)).replace(/=/g,"").replaceAll("+","-").replaceAll("/","_");
+await db.prepare("INSERT INTO owner_sessions(id,session_hash,created_at,expires_at) VALUES(?,?,?,?)").bind(id,sessionHash,stamp,expires).run();
+const bindings={DB:db,ASSETS:{fetch:async()=>new Response("")},GEMINI_API_KEY:apiKey,OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:secret} as any;
+const fetcher=vi.fn()
+.mockResolvedValueOnce(new Response(JSON.stringify({models:[{name:"models/gemini-2.5-flash",supportedGenerationMethods:["generateContent"]}]}),{status:200}))
+.mockResolvedValueOnce(new Response(JSON.stringify({error:{code:404,message:"models/gemini-2.5-flash is not found for API version v1beta"}}),{status:404}));
+vi.stubGlobal("fetch",fetcher);
+try{
+const denied=await app.request("https://example.test/api/admin/gemini-status?probe=1");
+expect(denied.status).toBe(401);
+expect(fetcher).not.toHaveBeenCalled();
+const response=await app.request("https://example.test/api/admin/gemini-status?probe=1",{headers:{Cookie:"hi_owner="+cookieValue}},bindings);
+const body:any=await response.json();
+expect(response.status).toBe(200);
+expect(body.configured).toBe(true);
+expect(body.httpStatus).toBe(200);
+expect(body.models).toEqual(["gemini-2.5-flash"]);
+expect(body.probeOk).toBe(false);
+expect(body.probeStatus).toBe(404);
+expect(body.probeUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+expect(body.probeError).toContain("not found");
+expect(JSON.stringify(body)).not.toContain(apiKey);
+expect(String(fetcher.mock.calls[1][0])).toContain("?key="+apiKey);
+}finally{
+vi.unstubAllGlobals();
+await db.prepare("DELETE FROM owner_sessions WHERE id=?").bind(id).run();
+}
+});
+
 it("returns a JSON 404 for unknown API paths without invoking the SPA asset fallback",async()=>{const assetFetch=vi.fn(async()=>new Response("<html>SPA</html>",{headers:{"Content-Type":"text/html"}}));const bindings={DB:db,ASSETS:{fetch:assetFetch},GEMINI_API_KEY:"",OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:"test-session-secret"} as any;const response=await app.request("https://example.test/api/not-registered",{},bindings);const body:any=await response.json();expect(response.status).toBe(404);expect(body.diagnosticCode).toBe("api_route_not_found");expect(assetFetch).not.toHaveBeenCalled()});
 
 });
