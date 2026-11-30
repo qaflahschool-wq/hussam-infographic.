@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [
+      "vite/client",
+      "@cloudflare/workers-types",
+      "vitest/globals",
+      "@cloudflare/vitest-plugin/types"
+    ]
+  },
+  "include": [
+    "src",
+    "server",
+    "tests",
+    "vite.config.ts"
+  ]
+}
