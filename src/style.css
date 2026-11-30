@@ -72,3 +72,28 @@ a{color:#14251e!important;text-decoration:none!important}
 @media print{.print-area .print-only p,.print-area .print-only b,.print-area .print-only strong{unicode-bidi:plaintext}.print-area .print-only article{orphans:3;widows:3}.print-area .print-only h2{break-after:avoid;page-break-after:avoid}.print-area .print-only article:has(p){break-inside:avoid-page}.print-area .print-only .answer{unicode-bidi:plaintext}}
 
 @media print{.print-area .student-options{display:none!important}[data-print-mode="student"] .print-area .student-options{display:block!important;font-size:9pt!important;letter-spacing:1px;color:#054a39!important;border:1px dashed #b5c2b7;border-radius:5px;padding:6px 8px;margin-top:5px}[data-print-mode="teacher"] .print-area .student-options{display:none!important}}
+
+/* Speech controls and quiz challenge */
+.speak-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;width:34px;height:34px;border-radius:11px;border:1px solid #d4af3780;background:#fff8e4;color:#07513c;transition:background .2s,transform .2s}
+.speak-button:hover,.speak-button.speaking{background:#d4af37;color:#02241b;transform:translateY(-1px)}
+.audio-line{display:flex;align-items:center;gap:9px;min-width:0}
+.audio-line>p{flex:1;min-width:0;margin:0}
+.audio-line>h4,.audio-line>b,.audio-line>span{flex:1;min-width:0}
+.node-copy{flex:1;min-width:0}
+.flip-main{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%}
+.flip-main strong{max-width:calc(100% - 44px)}
+.summary-audio{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 20px;padding:12px;border:1px solid #d8c995;border-radius:14px;background:#fffdf7}
+.audio-active{display:inline-flex;align-items:center;gap:8px;color:#176344;font-size:12px;font-weight:800}
+.audio-active i{width:9px;height:9px;border-radius:50%;background:#21a35b;box-shadow:0 0 0 5px #21a35b20;animation:audio-pulse 1.2s infinite}
+.audio-stop{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border-radius:10px;background:#f9e8e4;color:#9c3029;font-size:12px;font-weight:800}
+@keyframes audio-pulse{50%{box-shadow:0 0 0 8px #21a35b08;opacity:.65}}
+.quiz-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid #d4af3780;border-radius:14px;background:#fffdf7}
+.challenge-toggle{display:flex;align-items:center;gap:9px;color:#07513c;font-size:13px;font-weight:900;cursor:pointer}
+.challenge-toggle input{width:17px;height:17px;accent-color:#08704f}
+.quiz-clock{display:flex;align-items:center;gap:7px;color:#80621e;font-size:12px}.quiz-clock b{font-size:18px;font-variant-numeric:tabular-nums;color:#054a39}
+.challenge-meter{height:7px;overflow:hidden;border-radius:99px;background:#e7e4d7}.challenge-meter i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#08704f,#d4af37);transition:width .25s}
+.quiz-time-result{font-weight:800;color:#80621e}
+.quiz-result-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:14px}
+.whatsapp-challenge{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 15px;border-radius:12px;background:#137c50;color:white;font-size:13px;font-weight:900;box-shadow:0 5px 14px #137c5025}
+.whatsapp-challenge:hover{background:#0d6841}
+@media(max-width:520px){.quiz-toolbar{align-items:flex-start}.summary-audio{align-items:flex-start}.quiz-result-actions>*{width:100%}.audio-line{gap:6px}.speak-button{width:31px;height:31px;flex-basis:31px}}
