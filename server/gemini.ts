@@ -2,11 +2,11 @@ export const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemi
 export type GeminiImage = { mimeType?: string; data: string };
 export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response";
 export function cleanBase64(value: string): string {
-  return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\\s/g, "");
+  return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");
 }
 export function parseGeminiJson(value: string): unknown {
-  const cleaned = String(value || "").trim().replace(/^\\uFEFF/, "")
-    .replace(/^\\x60{3}(?:json)?\\s*/i, "").replace(/\\s*\\x60{3}$/i, "").trim();
+  const cleaned = String(value || "").trim().replace(/^\uFEFF/, "")
+    .replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
   const first = cleaned.indexOf("{"), last = cleaned.lastIndexOf("}");
   if (first < 0 || last < first) throw new SyntaxError("Gemini response did not contain a JSON object");
   return JSON.parse(cleaned.slice(first, last + 1));
@@ -58,7 +58,7 @@ export async function generateWithFallback(
     try {
       const payload: any = await response.json();
       const parts = payload?.candidates?.[0]?.content?.parts;
-      const text = Array.isArray(parts) ? parts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\\n").trim() : "";
+      const text = Array.isArray(parts) ? parts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
       if (text) return { text, model };
       lastStatus = 502; lastCode = "gemini_empty_response";
     } catch {
