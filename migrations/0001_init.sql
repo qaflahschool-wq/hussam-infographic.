@@ -1,0 +1,12 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS activation_codes(id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,plan TEXT NOT NULL CHECK(plan IN('student','teacher')),billing_period TEXT NOT NULL CHECK(billing_period IN('month','term')),duration_days INTEGER NOT NULL CHECK(duration_days>0),created_at INTEGER NOT NULL,redeemed_at INTEGER,redeemed_by TEXT,redemption_token TEXT);
+CREATE INDEX IF NOT EXISTS idx_codes_redeemed ON activation_codes(redeemed_at);
+CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,subject_hash TEXT NOT NULL,plan TEXT NOT NULL CHECK(plan IN('student','teacher')),starts_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,source_code_id TEXT UNIQUE REFERENCES activation_codes(id),created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_subject_expiry ON subscriptions(subject_hash,expires_at);
+CREATE TABLE IF NOT EXISTS usage_logs(id TEXT PRIMARY KEY,subject_hash TEXT NOT NULL,device_hash TEXT NOT NULL,created_at INTEGER NOT NULL,input_kind TEXT NOT NULL CHECK(input_kind IN('images','pdf','text')),status TEXT NOT NULL DEFAULT 'accepted');
+CREATE INDEX IF NOT EXISTS idx_usage_subject_time ON usage_logs(subject_hash,created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_device_time ON usage_logs(device_hash,created_at);
+CREATE TABLE IF NOT EXISTS owner_sessions(id TEXT PRIMARY KEY,session_hash TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER,user_agent_hash TEXT);
+CREATE INDEX IF NOT EXISTS idx_owner_sessions_expiry ON owner_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER NOT NULL);
+INSERT OR IGNORE INTO site_settings(key,value,updated_at) VALUES('student_month_price','15',unixepoch()),('student_term_price','40',unixepoch()),('teacher_month_price','40',unixepoch()),('teacher_term_price','100',unixepoch());
