@@ -40,4 +40,6 @@ await db.prepare("DELETE FROM owner_sessions WHERE id=?").bind(id).run();
 }
 });
 
+it("returns a JSON 404 for unknown API paths without invoking the SPA asset fallback",async()=>{const assetFetch=vi.fn(async()=>new Response("<html>SPA</html>",{headers:{"Content-Type":"text/html"}}));const bindings={DB:db,ASSETS:{fetch:assetFetch},GEMINI_API_KEY:"",OWNER_IDENTIFIER:"",OWNER_PASSWORD_HASH:"",SESSION_SECRET:"test-session-secret"} as any;const response=await app.request("https://example.test/api/not-registered",{},bindings);const body:any=await response.json();expect(response.status).toBe(404);expect(body.diagnosticCode).toBe("api_route_not_found");expect(assetFetch).not.toHaveBeenCalled()});
+
 });
