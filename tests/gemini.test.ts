@@ -86,7 +86,7 @@ describe("Gemini image payload and model fallback", () => {
     expect(JSON.parse(result.text)).toEqual({ discovered: true });
     expect(fetcher).toHaveBeenCalledTimes(6);
     expect(String(fetcher.mock.calls[4][0])).toContain("/v1beta/models?key=discovery-key");
-    expect(String(fetcher.mock.calls[4][0])).toContain("/v1beta/models/gemini-2.0-flash:generateContent");
+    expect(String(fetcher.mock.calls[5][0])).toContain("/v1beta/models/gemini-2.0-flash:generateContent");
     expect(GEMINI_MODELS).toEqual(["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite"]);
   });
 
