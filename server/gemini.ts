@@ -27,7 +27,7 @@ function shortProviderMessage(value: string): string {
     const message = typeof parsed?.error?.message === "string" ? parsed.error.message : "";
     if (message) return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").slice(0, 240);
   } catch {}
-  return String(value || "Gemini provider returned an empty error").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/https?:\\/\\/[^\\s]+[?&]key=[^&\\s]+/gi, "[redacted URL]").slice(0, 240);
+  return String(value || "Gemini provider returned an empty error").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\\s]+/gi, "key=[redacted]").slice(0, 240);
 }
 export async function probeGeminiGenerateContent(apiKey: string, model = "gemini-2.5-flash", fetcher: typeof fetch = fetch): Promise<GeminiProbeResult> {
   const key = String(apiKey || "").trim();
@@ -43,7 +43,7 @@ export async function probeGeminiGenerateContent(apiKey: string, model = "gemini
     const details = await response.text().catch(() => "");
     return { ok: false, status: response.status, url, error: shortProviderMessage(details) };
   } catch (error) {
-    return { ok: false, status: null, url, error: error instanceof Error ? error.message.slice(0, 240) : "Network error" };
+    return { ok: false, status: null, url, error: "Network error calling Gemini generateContent" };
   }
 }
 export class GeminiProviderError extends Error {
