@@ -112,6 +112,7 @@ describe("Gemini image payload and model fallback", () => {
       .mockResolvedValueOnce(new Response("404", { status: 404 }))
       .mockResolvedValueOnce(new Response("404", { status: 404 }))
       .mockResolvedValueOnce(new Response("404", { status: 404 }))
+      .mockResolvedValueOnce(new Response("404", { status: 404 }))
       .mockResolvedValueOnce(new Response("403", { status: 403 }));
     await expect(generateWithFallback("key", "prompt", [], fetcher as unknown as typeof fetch))
       .rejects.toMatchObject({ diagnosticCode: "models_list_403", status: 403 });
