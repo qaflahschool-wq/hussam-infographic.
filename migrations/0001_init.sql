@@ -1,4 +1,3 @@
-PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS activation_codes(id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,plan TEXT NOT NULL CHECK(plan IN('student','teacher')),billing_period TEXT NOT NULL CHECK(billing_period IN('month','term')),duration_days INTEGER NOT NULL CHECK(duration_days>0),created_at INTEGER NOT NULL,redeemed_at INTEGER,redeemed_by TEXT,redemption_token TEXT);
 CREATE INDEX IF NOT EXISTS idx_codes_redeemed ON activation_codes(redeemed_at);
 CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY,subject_hash TEXT NOT NULL,plan TEXT NOT NULL CHECK(plan IN('student','teacher')),starts_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,source_code_id TEXT UNIQUE REFERENCES activation_codes(id),created_at INTEGER NOT NULL);
