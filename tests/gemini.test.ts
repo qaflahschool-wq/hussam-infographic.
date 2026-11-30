@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels } from "../server/gemini";
+import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache } from "../server/gemini";
 import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
@@ -126,6 +126,7 @@ describe("Gemini image payload and model fallback", () => {
   });
 
   it("keeps model-list HTTP errors distinct from generateContent 404 diagnostics", async () => {
+    resetGeminiModelCache();
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response("404", { status: 404 }))
       .mockResolvedValueOnce(new Response("404", { status: 404 }))
