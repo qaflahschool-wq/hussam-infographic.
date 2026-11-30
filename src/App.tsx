@@ -3,7 +3,8 @@ import{BookOpen,Brain,Languages,Lock,Upload,FileText,Image as ImageIcon,Printer,
 import{boot,analyze,save,load,remove}from"./api";
 type AnyRecord=Record<string,any>;
 const countries=["اليمن","السعودية","مصر","الأردن","الإمارات","الكويت","العراق","السودان","المغرب","منهج عام / جامعي"],stages=["ابتدائي","إعدادي/متوسط","ثانوي","جامعي","تدريب عام"],tabs=["summary","visual","flashcards","quiz","examTraps","parentHelper","cramCard"];
-const itemText=(v:any)=>typeof v==="string"?v:String(v?.text??"");\nconst esc=(s:string)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
+const itemText=(v:any)=>typeof v==="string"?v:String(v?.text??"");
+const esc=(s:string)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 const visible=(x:any,strict:boolean)=>Array.isArray(x)?x.filter(v=>!strict||v?.source!=="extra"):x;
 export default function App(){
 const[en,E]=useState(false),[country,C]=useState(countries[0]),[stage,S]=useState("ثانوي"),[subject,U]=useState("العلوم"),[kind,K]=useState("text"),[content,T]=useState(""),[pages,P]=useState(""),[strict,Q]=useState(true),[busy,B]=useState(false),[error,X]=useState(""),[result,R]=useState<AnyRecord|null>(null),[archive,H]=useState<AnyRecord[]>([]),[tab,A]=useState("summary"),[code,V]=useState(""),[owner,O]=useState(location.pathname==="/admin"),[id,I]=useState(""),[password,W]=useState(""),[stats,G]=useState<any>(null),[codes,Z]=useState<string[]>([]),[prices,J]=useState<any>(null),[editing,D]=useState(false),[teacherName,N]=useState(""),[schoolName,M]=useState(""),[printMode,PM]=useState<"student"|"teacher">("student"),[editTitle,ET]=useState(""),[editSummary,ES]=useState(""),[editJson,EJ]=useState("");
