@@ -8,7 +8,7 @@ binding="ASSETS"
 run_worker_first=["/api/*"]
 [[d1_databases]]
 binding="DB"
-database_name="hussam-infographic"
+database_name="hussam-infographic-db"
 database_id="1baef5ae-b7de-4799-8079-6b52d847da3d"
 migrations_dir="migrations"
 [vars]
