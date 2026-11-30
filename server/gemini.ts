@@ -1,4 +1,4 @@
-export const GEMINI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"] as const;
+export const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite"] as const;
 export type GeminiImage = { mimeType?: string; data: string };
 export type GeminiDiagnosticCode = "missing_api_key" | "gemini_400" | "gemini_403" | "gemini_404" | "gemini_429" | "gemini_413" | "gemini_5xx" | "gemini_network_error" | "json_parse_error" | "gemini_empty_response" | "models_list_400" | "models_list_401" | "models_list_403" | "models_list_404" | "models_list_429" | "models_list_5xx" | "models_list_network_error" | "models_list_invalid_response";
 export type ListedGeminiModel = { name?: string; supportedGenerationMethods?: string[] };
@@ -6,6 +6,10 @@ export type GeminiModelListResult = { httpStatus: number | null; models: string[
 
 const MODEL_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedModel: { name: string; expiresAt: number } | undefined;
+
+export function resetGeminiModelCache(): void {
+  cachedModel = undefined;
+}
 
 export function cleanGeminiModelName(rawName: string): string {
   return String(rawName || "").replace(/^models\//, "").trim();
@@ -19,6 +23,32 @@ export function parseGeminiJson(value: string): unknown {
   const first = cleaned.indexOf("{"), last = cleaned.lastIndexOf("}");
   if (first < 0 || last < first) throw new SyntaxError("Gemini response did not contain a JSON object");
   return JSON.parse(cleaned.slice(first, last + 1));
+}
+export type GeminiProbeResult = { ok: boolean; status: number | null; url: string; error?: string };
+function shortProviderMessage(value: string): string {
+  try {
+    const parsed: any = JSON.parse(value);
+    const message = typeof parsed?.error?.message === "string" ? parsed.error.message : "";
+    if (message) return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").slice(0, 240);
+  } catch {}
+  return String(value || "Gemini provider returned an empty error").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").slice(0, 240);
+}
+export async function probeGeminiGenerateContent(apiKey: string, model = "gemini-2.5-flash", fetcher: typeof fetch = fetch): Promise<GeminiProbeResult> {
+  const key = String(apiKey || "").trim();
+  const cleanModel = cleanGeminiModelName(model);
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":generateContent";
+  if (!key) return { ok: false, status: null, url, error: "Gemini API key is missing" };
+  try {
+    const response = await fetcher(url + "?key=" + encodeURIComponent(key), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with OK." }] }], generationConfig: { temperature: 0, maxOutputTokens: 8 } }),
+    });
+    if (response.ok) return { ok: true, status: response.status, url };
+    const details = await response.text().catch(() => "");
+    return { ok: false, status: response.status, url, error: shortProviderMessage(details) };
+  } catch (error) {
+    return { ok: false, status: null, url, error: "Network error calling Gemini generateContent" };
+  }
 }
 export class GeminiProviderError extends Error {
   constructor(public readonly diagnosticCode: GeminiDiagnosticCode, public readonly status: number, message = "Gemini provider unavailable") {
@@ -38,11 +68,16 @@ function modelsListDiagnostic(status: number): string {
   return status >= 500 ? "models_list_5xx" : "models_list_network_error";
 }
 export function rankAvailableGeminiModels(models: ListedGeminiModel[]): string[] {
-  return models
+  const preferred = GEMINI_MODELS as readonly string[];
+  return [...new Set(models
     .filter((model) => Array.isArray(model.supportedGenerationMethods) && model.supportedGenerationMethods.includes("generateContent"))
     .map((model) => cleanGeminiModelName(String(model.name || "")))
-    .filter((name) => !!name && /^(?:gemini(?:-|$)|gemma-3(?:-|$))/i.test(name) && !/(?:embedding|imagen|tts|aqa|veo)/i.test(name))
+    .filter((name) => !!name && /^(?:gemini(?:-|$)|gemma-3(?:-|$))/i.test(name)
+      && !/(?:embedding|imagen|tts|aqa|veo)/i.test(name)
+      && !/-image(?:-|$)/i.test(name)))]
     .sort((a, b) => {
+      const ai = preferred.indexOf(a), bi = preferred.indexOf(b);
+      if (ai >= 0 || bi >= 0) return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
       const tier = (name: string) => /^gemini/i.test(name) && /flash/i.test(name) ? 0 : /^gemini/i.test(name) ? 1 : /^gemma-3/i.test(name) ? 2 : 3;
       return tier(a) - tier(b) || a.localeCompare(b);
     });
@@ -80,7 +115,7 @@ export async function generateWithFallback(
 ): Promise<{ text: string; model: string }> {
   const key = String(apiKey || "").trim();
   if (!key) throw new GeminiProviderError("missing_api_key", 503, "Gemini API key is missing");
-  let lastStatus = 502, lastCode: GeminiDiagnosticCode = "gemini_network_error";
+  let lastStatus = 502, lastCode: GeminiDiagnosticCode = "gemini_network_error", lastMessage = "";
   let allInitialModelsWere404 = true;
   const now = Date.now();
   const cached = cachedModel && cachedModel.expiresAt > now ? cachedModel.name : undefined;
@@ -105,13 +140,14 @@ export async function generateWithFallback(
         body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 } }),
       });
     } catch {
-      lastStatus = 503; lastCode = "gemini_network_error";
+      lastStatus = 503; lastCode = "gemini_network_error"; lastMessage = "Network error while calling Gemini generateContent";
       if (isConfiguredModel) allInitialModelsWere404 = false;
       return null;
     }
     if (!response.ok) {
       if (response.status === 404 && cachedModel?.name === cleanModel) cachedModel = undefined;
       const details = await response.clone().text().catch(() => "");
+      lastMessage = shortProviderMessage(details);
       lastStatus = /API_KEY_INVALID|API key not valid|invalid api key/i.test(details) ? 498 : response.status;
       lastCode = diagnosticCodeForStatus(lastStatus);
       if (isConfiguredModel && response.status !== 404) allInitialModelsWere404 = false;
@@ -125,7 +161,7 @@ export async function generateWithFallback(
         cachedModel = { name: cleanModel, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
         return { text, model: cleanModel };
       }
-      lastStatus = 502; lastCode = "gemini_empty_response";
+      lastStatus = 502; lastCode = "gemini_empty_response"; lastMessage = "Gemini returned no text content";
       if (isConfiguredModel) allInitialModelsWere404 = false;
     } catch {
       lastStatus = 502; lastCode = "gemini_empty_response";
@@ -148,7 +184,7 @@ export async function generateWithFallback(
       if (result) return result;
     }
   }
-  throw new GeminiProviderError(lastCode, lastStatus);
+  throw new GeminiProviderError(lastCode, lastStatus, lastMessage || ("Gemini generateContent failed with HTTP " + lastStatus));
 }
 export function userFacingGeminiError(code: GeminiDiagnosticCode): string {
   if (code === "missing_api_key") return "خدمة الذكاء الاصطناعي غير مهيأة حالياً. يرجى إبلاغ مسؤول النظام.";
