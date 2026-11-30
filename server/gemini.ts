@@ -25,9 +25,9 @@ function shortProviderMessage(value: string): string {
   try {
     const parsed: any = JSON.parse(value);
     const message = typeof parsed?.error?.message === "string" ? parsed.error.message : "";
-    if (message) return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").slice(0, 240);
+    if (message) return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").slice(0, 240);
   } catch {}
-  return String(value || "Gemini provider returned an empty error").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\\s]+/gi, "key=[redacted]").slice(0, 240);
+  return String(value || "Gemini provider returned an empty error").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]").replace(/key=[^&\s]+/gi, "key=[redacted]").slice(0, 240);
 }
 export async function probeGeminiGenerateContent(apiKey: string, model = "gemini-2.5-flash", fetcher: typeof fetch = fetch): Promise<GeminiProbeResult> {
   const key = String(apiKey || "").trim();
