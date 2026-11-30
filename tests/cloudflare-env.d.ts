@@ -1,0 +1,1 @@
+import type{Env as WorkerEnv}from"../server/index";declare module"cloudflare:workers"{interface ProvidedEnv extends WorkerEnv{TEST_MIGRATIONS:any}}
