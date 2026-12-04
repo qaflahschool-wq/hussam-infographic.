@@ -17,12 +17,44 @@ export function cleanGeminiModelName(rawName: string): string {
 export function cleanBase64(value: string): string {
   return String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");
 }
+export function safeParseGeminiJson(rawText: string): unknown {
+  const unfenced = String(rawText || "").trim().replace(/^\uFEFF/, "")
+    .replace(/\x60{3}(?:json)?/gi, "").trim();
+  const start = unfenced.indexOf("{");
+  if (start < 0) throw new SyntaxError("Gemini response did not contain a JSON object");
+  let depth = 0, inString = false, escaped = false, end = -1;
+  for (let i = start; i < unfenced.length; i++) {
+    const ch = unfenced[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) throw new SyntaxError("Gemini response contained an incomplete JSON object");
+  const candidate = unfenced.slice(start, end + 1);
+  let repaired = "", quoted = false, escape = false;
+  for (const ch of candidate) {
+    const code = ch.charCodeAt(0);
+    if (quoted && code < 0x20) {
+      repaired += ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t" : "\\u" + code.toString(16).padStart(4, "0");
+      continue;
+    }
+    repaired += ch;
+    if (quoted) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') quoted = true;
+  }
+  return JSON.parse(repaired);
+}
 export function parseGeminiJson(value: string): unknown {
-  const cleaned = String(value || "").trim().replace(/^\uFEFF/, "")
-    .replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
-  const first = cleaned.indexOf("{"), last = cleaned.lastIndexOf("}");
-  if (first < 0 || last < first) throw new SyntaxError("Gemini response did not contain a JSON object");
-  return JSON.parse(cleaned.slice(first, last + 1));
+  return safeParseGeminiJson(value);
 }
 export type GeminiProbeResult = { ok: boolean; status: number | null; url: string; error?: string };
 function shortProviderMessage(value: string): string {
@@ -112,7 +144,7 @@ export async function generateWithFallback(
   prompt: string,
   images: GeminiImage[] = [],
   fetcher: typeof fetch = fetch,
-): Promise<{ text: string; model: string }> {
+): Promise<{ text: string; model: string; finishReason?: string }> {
   const key = String(apiKey || "").trim();
   if (!key) throw new GeminiProviderError("missing_api_key", 503, "Gemini API key is missing");
   let lastStatus = 502, lastCode: GeminiDiagnosticCode = "gemini_network_error", lastMessage = "";
@@ -122,7 +154,7 @@ export async function generateWithFallback(
   if (cachedModel && !cached) cachedModel = undefined;
   const initialModels = [...new Set([...(cached && !(GEMINI_MODELS as readonly string[]).includes(cached) ? [cached] : []), ...GEMINI_MODELS])];
   const attempted = new Set<string>();
-  const attemptModel = async (rawName: string): Promise<{ text: string; model: string } | null> => {
+  const attemptModel = async (rawName: string): Promise<{ text: string; model: string; finishReason?: string } | null> => {
     const cleanModel = cleanGeminiModelName(rawName);
     if (!cleanModel || cleanModel.includes("/")) return null;
     attempted.add(cleanModel);
@@ -137,7 +169,7 @@ export async function generateWithFallback(
       const url = "https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel + ":generateContent?key=" + encodeURIComponent(key);
       response = await fetcher(url, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 } }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 8192 } }),
       });
     } catch {
       lastStatus = 503; lastCode = "gemini_network_error"; lastMessage = "Network error while calling Gemini generateContent";
@@ -156,10 +188,11 @@ export async function generateWithFallback(
     try {
       const payload: any = await response.json();
       const responseParts = payload?.candidates?.[0]?.content?.parts;
+      const finishReason = String(payload?.candidates?.[0]?.finishReason || "");
       const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
-      if (text) {
+      if (text || finishReason === "MAX_TOKENS") {
         cachedModel = { name: cleanModel, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
-        return { text, model: cleanModel };
+        return { text, model: cleanModel, finishReason };
       }
       lastStatus = 502; lastCode = "gemini_empty_response"; lastMessage = "Gemini returned no text content";
       if (isConfiguredModel) allInitialModelsWere404 = false;
@@ -186,6 +219,29 @@ export async function generateWithFallback(
   }
   throw new GeminiProviderError(lastCode, lastStatus, lastMessage || ("Gemini generateContent failed with HTTP " + lastStatus));
 }
+export async function generateJsonWithRetry<T = unknown>(
+  apiKey: string,
+  prompt: string,
+  images: GeminiImage[] = [],
+  fetcher: typeof fetch = fetch,
+  parser: (text: string) => T = safeParseGeminiJson as (text: string) => T,
+): Promise<{ value: T; model: string; retried: boolean }> {
+  const first = await generateWithFallback(apiKey, prompt, images, fetcher);
+  let parseFailure: unknown;
+  try {
+    const value = parser(first.text);
+    if (first.finishReason !== "MAX_TOKENS") return { value, model: first.model, retried: false };
+  } catch (error) { parseFailure = error; }
+  const retryPrompt = prompt + "\n\nإعادة محاولة إلزامية: أعد JSON كاملاً وصالحاً ومختصراً فقط، دون Markdown أو مقدمات. اختصر نصوص البطاقات والأسئلة مع الحفاظ على المعنى. استخدم تسلسل الهروب \\n داخل قيم JSON النصية لفصل السطرين، ولا تضع أسطرًا فعلية غير مهربة داخل النصوص. لا تتجاوز بنية المفاتيح المطلوبة.";
+  const retry = await generateWithFallback(apiKey, retryPrompt, images, fetcher);
+  try {
+    if (retry.finishReason === "MAX_TOKENS") throw new SyntaxError("Gemini retry was also truncated");
+    return { value: parser(retry.text), model: retry.model, retried: true };
+  } catch (error) {
+    throw new SyntaxError("Gemini JSON remained invalid after one automatic retry", { cause: error ?? parseFailure });
+  }
+}
+
 export function userFacingGeminiError(code: GeminiDiagnosticCode): string {
   if (code === "missing_api_key") return "خدمة الذكاء الاصطناعي غير مهيأة حالياً. يرجى إبلاغ مسؤول النظام.";
   if (code === "gemini_413") return "حجم الصور أو الملفات كبير جداً. قلّل عدد الصور أو أعد رفعها بدقة أقل.";

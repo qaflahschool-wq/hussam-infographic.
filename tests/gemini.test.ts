@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache, hasSufficientArabic, withArabicCorrection } from "../server/gemini";
+import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, safeParseGeminiJson, generateJsonWithRetry, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache, hasSufficientArabic, withArabicCorrection } from "../server/gemini";
 import { analysisSchema, normalizeAnalysis, buildLessonLanguageInstructions, isEnglishLanguageLesson, hasBilingualEnglishStudyContent, hasArabicOnlyStudyContent } from "../server/index";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -20,9 +20,40 @@ describe("Gemini image payload and model fallback", () => {
       data: "QUJDRA==",
     });
     expect(cleanBase64("data:image/png;base64,QUJD")).toBe("QUJD");
-    expect(request.generationConfig).toEqual({ responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 4096 });
+    expect(request.generationConfig).toEqual({ responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: 8192 });
   });
 
+
+  it("repairs fenced JSON containing accidental unescaped newlines inside strings", () => {
+    expect(safeParseGeminiJson('```json\\n{"question":"English question\\nالسؤال العربي","ok":true}\\n```'))
+      .toEqual({ question: "English question\nالسؤال العربي", ok: true });
+    expect(safeParseGeminiJson(`prefix {"text":"first line
+second line","ok":true} suffix`))
+      .toEqual({ text: "first line\nsecond line", ok: true });
+  });
+
+  it("retries exactly once after MAX_TOKENS even when the first text parses", async () => {
+    resetGeminiModelCache();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: '{"partial":true}' }] } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"complete":true}' }] } }] }), { status: 200 }));
+    const result = await generateJsonWithRetry("test-key", "prompt", [], fetcher as unknown as typeof fetch);
+    expect(result).toMatchObject({ value: { complete: true }, retried: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const retryBody = JSON.parse(fetcher.mock.calls[1][1].body as string);
+    expect(retryBody.generationConfig).toMatchObject({ responseMimeType: "application/json", maxOutputTokens: 8192 });
+    expect(retryBody.contents[0].parts[0].text).toContain("إعادة محاولة إلزامية");
+  });
+
+  it("retries exactly once when JSON parsing fails", async () => {
+    resetGeminiModelCache();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"broken":' }] } }] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: '{"recovered":true}' }] } }] }), { status: 200 }));
+    const result = await generateJsonWithRetry("test-key", "prompt", [], fetcher as unknown as typeof fetch);
+    expect(result).toMatchObject({ value: { recovered: true }, retried: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it("falls through configured models in the required order", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
