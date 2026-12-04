@@ -27,8 +27,8 @@ describe("Gemini image payload and model fallback", () => {
   it("repairs fenced JSON containing accidental unescaped newlines inside strings", () => {
     expect(safeParseGeminiJson('```json\\n{"question":"English question\\nالسؤال العربي","ok":true}\\n```'))
       .toEqual({ question: "English question\\nالسؤال العربي", ok: true });
-    expect(safeParseGeminiJson('prefix {"text":"first line
-second line","ok":true} suffix'))
+    expect(safeParseGeminiJson(`prefix {"text":"first line
+second line","ok":true} suffix`))
       .toEqual({ text: "first line\\nsecond line", ok: true });
   });
 
