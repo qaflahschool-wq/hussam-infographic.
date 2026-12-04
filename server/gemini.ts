@@ -205,9 +205,9 @@ export function hasSufficientArabic(result: unknown): boolean {
   const summary = root.summary && typeof root.summary === "object" ? root.summary : {};
   const ratio = (value: unknown) => {
     const text = typeof value === "string" ? value : "";
-    const meaningful = [...text].filter((char) => !/\\s/u.test(char));
+    const meaningful = [...text].filter((char) => !/\s/u.test(char));
     if (meaningful.length === 0) return false;
-    const arabic = (text.match(/[\\u0600-\\u06FF]/g) || []).length;
+    const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
     return arabic / meaningful.length >= 0.35;
   };
   return ratio(summary.simple) && ratio(summary.medium);
