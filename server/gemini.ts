@@ -190,7 +190,7 @@ export async function generateWithFallback(
       const responseParts = payload?.candidates?.[0]?.content?.parts;
       const finishReason = String(payload?.candidates?.[0]?.finishReason || "");
       const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
-      if (text) {
+      if (text || finishReason === "MAX_TOKENS") {
         cachedModel = { name: cleanModel, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
         return { text, model: cleanModel, finishReason };
       }
@@ -235,6 +235,7 @@ export async function generateJsonWithRetry<T = unknown>(
   const retryPrompt = prompt + "\n\nإعادة محاولة إلزامية: أعد JSON كاملاً وصالحاً ومختصراً فقط، دون Markdown أو مقدمات. اختصر نصوص البطاقات والأسئلة مع الحفاظ على المعنى. استخدم تسلسل الهروب \\n داخل قيم JSON النصية لفصل السطرين، ولا تضع أسطرًا فعلية غير مهربة داخل النصوص. لا تتجاوز بنية المفاتيح المطلوبة.";
   const retry = await generateWithFallback(apiKey, retryPrompt, images, fetcher);
   try {
+    if (retry.finishReason === "MAX_TOKENS") throw new SyntaxError("Gemini retry was also truncated");
     return { value: parser(retry.text), model: retry.model, retried: true };
   } catch (error) {
     throw new SyntaxError("Gemini JSON remained invalid after one automatic retry", { cause: error ?? parseFailure });
