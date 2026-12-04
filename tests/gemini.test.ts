@@ -54,7 +54,7 @@ second line","ok":true} suffix`))
     expect(result).toMatchObject({ value: { recovered: true }, retried: true });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
-\n  it("falls through configured models in the required order", async () => {
+  it("falls through configured models in the required order", async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response("not found", { status: 404 }))
       .mockResolvedValueOnce(new Response("busy", { status: 429 }))
