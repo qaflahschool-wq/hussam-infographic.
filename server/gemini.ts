@@ -232,7 +232,7 @@ export async function generateJsonWithRetry<T = unknown>(
     const value = parser(first.text);
     if (first.finishReason !== "MAX_TOKENS") return { value, model: first.model, retried: false };
   } catch (error) { parseFailure = error; }
-  const retryPrompt = prompt + "\\n\\nإعادة محاولة إلزامية: أعد JSON كاملاً وصالحاً ومختصراً فقط، دون Markdown أو مقدمات. اختصر نصوص البطاقات والأسئلة مع الحفاظ على المعنى. استخدم تسلسل الهروب \\\\n داخل قيم JSON النصية لفصل السطرين، ولا تضع أسطرًا فعلية غير مهربة داخل النصوص. لا تتجاوز بنية المفاتيح المطلوبة.";
+  const retryPrompt = prompt + "\n\nإعادة محاولة إلزامية: أعد JSON كاملاً وصالحاً ومختصراً فقط، دون Markdown أو مقدمات. اختصر نصوص البطاقات والأسئلة مع الحفاظ على المعنى. استخدم تسلسل الهروب \\n داخل قيم JSON النصية لفصل السطرين، ولا تضع أسطرًا فعلية غير مهربة داخل النصوص. لا تتجاوز بنية المفاتيح المطلوبة.";
   const retry = await generateWithFallback(apiKey, retryPrompt, images, fetcher);
   try {
     return { value: parser(retry.text), model: retry.model, retried: true };
