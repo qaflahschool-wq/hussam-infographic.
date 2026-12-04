@@ -27,7 +27,7 @@ export function safeParseGeminiJson(rawText: string): unknown {
     const ch = unfenced[i];
     if (inString) {
       if (escaped) escaped = false;
-      else if (ch === "\\\\") escaped = true;
+      else if (ch === "\\") escaped = true;
       else if (ch === '"') inString = false;
       continue;
     }
@@ -47,7 +47,7 @@ export function safeParseGeminiJson(rawText: string): unknown {
     repaired += ch;
     if (quoted) {
       if (escape) escape = false;
-      else if (ch === "\\\\") escape = true;
+      else if (ch === "\\") escape = true;
       else if (ch === '"') quoted = false;
     } else if (ch === '"') quoted = true;
   }
@@ -187,7 +187,7 @@ export async function generateWithFallback(
     }
     try {
       const payload: any = await response.json();
-      const responseParts = payload?.candidates?.[0]?.content?.parts;
+      const responseParts = payload?.candidates?.[0]?.content?.parts;\n      const finishReason = String(payload?.candidates?.[0]?.finishReason || "");
       const text = Array.isArray(responseParts) ? responseParts.map((part: any) => typeof part?.text === "string" ? part.text : "").join("\n").trim() : "";
       if (text) {
         cachedModel = { name: cleanModel, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
