@@ -41,7 +41,7 @@ export function safeParseGeminiJson(rawText: string): unknown {
   for (const ch of candidate) {
     const code = ch.charCodeAt(0);
     if (quoted && code < 0x20) {
-      repaired += ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t" : "\\\\u" + code.toString(16).padStart(4, "0");
+      repaired += ch === "\n" ? "\\n" : ch === "\r" ? "\\r" : ch === "\t" ? "\\t" : "\\u" + code.toString(16).padStart(4, "0");
       continue;
     }
     repaired += ch;
@@ -154,7 +154,7 @@ export async function generateWithFallback(
   if (cachedModel && !cached) cachedModel = undefined;
   const initialModels = [...new Set([...(cached && !(GEMINI_MODELS as readonly string[]).includes(cached) ? [cached] : []), ...GEMINI_MODELS])];
   const attempted = new Set<string>();
-  const attemptModel = async (rawName: string): Promise<{ text: string; model: string } | null> => {
+  const attemptModel = async (rawName: string): Promise<{ text: string; model: string; finishReason?: string } | null> => {
     const cleanModel = cleanGeminiModelName(rawName);
     if (!cleanModel || cleanModel.includes("/")) return null;
     attempted.add(cleanModel);
