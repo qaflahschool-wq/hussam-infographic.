@@ -221,6 +221,6 @@ export async function withArabicCorrection<T>(
 ): Promise<T> {
   if (isSufficient(initial)) return initial;
   const corrected = await rewrite();
-  if (!isSufficient(corrected)) throw new SyntaxError("Gemini Arabic rewrite did not meet the required Arabic-language threshold");
+  if (!isSufficient(corrected)) throw new SyntaxError("Gemini rewrite did not meet the required Arabic language and bilingual study-content requirements");
   return corrected;
 }
