@@ -43,18 +43,18 @@ function Visual({data,en}:{data:any;en:boolean}){
   </div>
  </div>
 }
-function Flashcards({items}:{items:any[]}){
+export function Flashcards({items}:{items:any[]}){
  const [index,setIndex]=useState(0),[flipped,setFlipped]=useState(false);
  const current=items[index]; if(!items.length)return <p className="empty-state">لا توجد بطاقات حفظ في هذا الدرس.</p>;
  const move=(n:number)=>{setIndex(Math.max(0,Math.min(items.length-1,n)));setFlipped(false)};
  return <div className="study-panel"><div className="study-progress"><span>بطاقة {index+1} / {items.length}</span><div><i style={{width:((index+1)/items.length*100)+"%"}}/></div></div>
   <button type="button" className={"flip-card "+(flipped?"is-flipped":"")} onClick={()=>setFlipped(v=>!v)} aria-label={flipped?"إظهار السؤال":"قلب البطاقة وإظهار الإجابة"}>
-   <span className="flip-label">{flipped?"الإجابة":"السؤال"}</span><div className="flip-main"><strong dir={safeDir(flipped?current.back:current.front)}>{flipped?current.back:current.front}</strong><Speak text={flipped?current.back:current.front}/></div><small>{flipped?"اضغط للعودة إلى السؤال":"اضغط على البطاقة لرؤية الإجابة"}</small>
+   <span className="flip-label">{flipped?"الإجابة":"السؤال"}</span><div className="flip-main"><strong className="whitespace-pre-line" dir={safeDir(flipped?current.back:current.front)}>{flipped?current.back:current.front}</strong><Speak text={flipped?current.back:current.front}/></div><small>{flipped?"اضغط للعودة إلى السؤال":"اضغط على البطاقة لرؤية الإجابة"}</small>
   </button>
   <div className="flex items-center justify-between gap-3"><button className="study-nav" disabled={index===0} onClick={()=>move(index-1)}><ChevronRight size={17}/> السابق</button><button className="study-nav" disabled={index===items.length-1} onClick={()=>move(index+1)}>التالي <ChevronLeft size={17}/></button></div>
  </div>
 }
-function Quiz({items,lessonTitle}:{items:any[];lessonTitle:string}){
+export function Quiz({items,lessonTitle}:{items:any[];lessonTitle:string}){
  const [answers,setAnswers]=useState<Record<number,number>>({}),[done,setDone]=useState(false),[challenge,setChallenge]=useState(false),[started,setStarted]=useState(0),[elapsed,setElapsed]=useState(0);
  const score=useMemo(()=>items.reduce((n:any,q:any,i:number)=>n+(answers[i]!==undefined&&String(q.options?.[answers[i]])===String(q.answer)?1:0),0),[items,answers]);
  useEffect(()=>{if(!started||done)return;const tick=()=>{const seconds=Math.floor((Date.now()-started)/1000);setElapsed(seconds);if(challenge&&seconds>=60)setDone(true)};tick();const timer=window.setInterval(tick,250);return()=>window.clearInterval(timer)},[started,done,challenge]);
@@ -68,7 +68,7 @@ function Quiz({items,lessonTitle}:{items:any[];lessonTitle:string}){
  return <div className="quiz-stack">
   <div className="quiz-toolbar"><label className="challenge-toggle"><input type="checkbox" checked={challenge} disabled={started>0||done} onChange={e=>setChallenge(e.target.checked)}/><Trophy size={17}/> وضع التحدي (60 ثانية)</label><div className="quiz-clock"><Timer size={16}/><b>{challenge?Math.max(0,60-elapsed):elapsed}</b><span>ثانية {challenge?"متبقية":"منقضية"}</span></div></div>
   {challenge&&<div className="challenge-meter"><i style={{width:Math.min(100,elapsed/60*100)+"%"}}/></div>}
-  {items.map((q:any,i:number)=>{const chosen=answers[i],correct=chosen!==undefined&&String(q.options?.[chosen])===String(q.answer);return <article className="quiz-question" key={i}><div className="quiz-q-head"><span>السؤال {i+1}</span><span>{chosen===undefined?"لم تتم الإجابة":correct?"إجابة صحيحة":"إجابة غير صحيحة"}</span></div><h4 dir={safeDir(q.question)}>{q.question}</h4><div className="quiz-options">{(q.options||[]).map((option:string,j:number)=>{const right=String(option)===String(q.answer),selected=chosen===j;return <button key={j} type="button" disabled={chosen!==undefined||done} onClick={()=>answer(i,j)} className={"quiz-option "+(chosen!==undefined&&right?"correct":selected&&!right?"incorrect":"")}><span>{String.fromCharCode(65+j)}</span><b dir={safeDir(option)}>{option}</b>{chosen!==undefined&&right&&<CheckCircle2 size={18}/>}{selected&&!right&&<XCircle size={18}/>}</button>})}</div>{chosen!==undefined&&<div className={"quiz-explanation "+(correct?"right":"wrong")}><b>{correct?"أحسنت! إجابة صحيحة":"راجع الإجابة الصحيحة"}</b><p dir={safeDir(q.explanation)}>{q.explanation}</p></div>}</article>})}
+  {items.map((q:any,i:number)=>{const chosen=answers[i],correct=chosen!==undefined&&String(q.options?.[chosen])===String(q.answer);return <article className="quiz-question" key={i}><div className="quiz-q-head"><span>السؤال {i+1}</span><span>{chosen===undefined?"لم تتم الإجابة":correct?"إجابة صحيحة":"إجابة غير صحيحة"}</span></div><h4 className="whitespace-pre-line" dir={safeDir(q.question)}>{q.question}</h4><div className="quiz-options">{(q.options||[]).map((option:string,j:number)=>{const right=String(option)===String(q.answer),selected=chosen===j;return <button key={j} type="button" disabled={chosen!==undefined||done} onClick={()=>answer(i,j)} className={"quiz-option "+(chosen!==undefined&&right?"correct":selected&&!right?"incorrect":"")}><span>{String.fromCharCode(65+j)}</span><b dir={safeDir(option)}>{option}</b>{chosen!==undefined&&right&&<CheckCircle2 size={18}/>}{selected&&!right&&<XCircle size={18}/>}</button>})}</div>{chosen!==undefined&&<div className={"quiz-explanation "+(correct?"right":"wrong")}><b>{correct?"أحسنت! إجابة صحيحة":"راجع الإجابة الصحيحة"}</b><p dir={safeDir(q.explanation)}>{q.explanation}</p></div>}</article>})}
   {completed&&<div className="quiz-result"><Sparkles/><strong>الدرجة: {score} من {items.length}</strong><p>{score===items.length?"ممتاز! إجاباتك كلها صحيحة.":"أحسنت المحاولة؛ راجع الشرح ثم أعد الاختبار."}</p><p className="quiz-time-result">الوقت المستغرق: {timeLabel}</p><div className="quiz-result-actions"><button className="study-nav" onClick={reset}><RotateCcw size={16}/> إعادة الاختبار</button><button className="whatsapp-challenge" onClick={challengeUrl}><Trophy size={17}/> تحدَّ زميلك على واتساب 🏆</button></div></div>}
  </div>
 }
