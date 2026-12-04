@@ -197,3 +197,30 @@ export function userFacingGeminiError(code: GeminiDiagnosticCode): string {
   if (code === "json_parse_error" || code === "gemini_empty_response") return "وصل رد غير مكتمل من خدمة التحليل. أعد المحاولة، وإذا تكرر الخطأ أبلغ مسؤول النظام.";
   return "تعذّر تحليل الدرس حالياً بسبب مشكلة في خدمة الذكاء الاصطناعي. حاول مجدداً بعد قليل.";
 }
+
+
+/** True when both learner-facing summaries contain at least 35% Arabic-script characters. */
+export function hasSufficientArabic(result: unknown): boolean {
+  const root = result && typeof result === "object" ? result as any : {};
+  const summary = root.summary && typeof root.summary === "object" ? root.summary : {};
+  const ratio = (value: unknown) => {
+    const text = typeof value === "string" ? value : "";
+    const meaningful = [...text].filter((char) => !/\s/u.test(char));
+    if (meaningful.length === 0) return false;
+    const arabic = (text.match(/[\u0600-\u06FF]/g) || []).length;
+    return arabic / meaningful.length >= 0.35;
+  };
+  return ratio(summary.simple) && ratio(summary.medium);
+}
+
+/** Runs at most one corrective rewrite when either required summary drifts from Arabic. */
+export async function withArabicCorrection<T>(
+  initial: T,
+  rewrite: () => Promise<T>,
+  isSufficient: (value: T) => boolean = hasSufficientArabic,
+): Promise<T> {
+  if (isSufficient(initial)) return initial;
+  const corrected = await rewrite();
+  if (!isSufficient(corrected)) throw new SyntaxError("Gemini Arabic rewrite did not meet the required Arabic-language threshold");
+  return corrected;
+}

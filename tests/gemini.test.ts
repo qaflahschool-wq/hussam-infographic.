@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache } from "../server/gemini";
+import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache, hasSufficientArabic, withArabicCorrection } from "../server/gemini";
 import { analysisSchema, normalizeAnalysis } from "../server/index";
 
 describe("Gemini image payload and model fallback", () => {
@@ -137,4 +137,45 @@ describe("Gemini image payload and model fallback", () => {
       .rejects.toMatchObject({ diagnosticCode: "models_list_403", status: 403 });
   });
 
+});
+
+
+describe("Arabic explanation language guard", () => {
+  const arabicResult = (simple: string, medium: string) => ({ summary: { simple, medium } });
+
+  it("detects English-only summary drift", () => {
+    expect(hasSufficientArabic(arabicResult(
+      "This lesson explains how questions are formed.",
+      "Students use does with he, she, and it in the present simple."
+    ))).toBe(false);
+  });
+
+  it("accepts Arabic explanations that retain target English examples", () => {
+    expect(hasSufficientArabic(arabicResult(
+      "يوضح هذا الدرس استخدام أداة الاستفهام 'How' للسؤال عن الطريقة.",
+      "نستخدم 'does' مع he وshe وit في زمن المضارع البسيط، ثم يأتي الفعل في صورته الأساسية."
+    ))).toBe(true);
+  });
+
+  it("automatically invokes exactly one corrective rewrite after English drift", async () => {
+    const initial = arabicResult("This lesson explains questions.", "Use does with he and she.");
+    const corrected = arabicResult(
+      "يتناول الدرس تكوين الأسئلة باللغة الإنجليزية.",
+      "نستخدم 'does' مع he وshe، ويأتي الفعل بعده في صورته الأساسية."
+    );
+    const rewrite = vi.fn().mockResolvedValue(corrected);
+    await expect(withArabicCorrection(initial, rewrite)).resolves.toBe(corrected);
+    expect(rewrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry already-Arabic summaries and rejects a failed single correction", async () => {
+    const valid = arabicResult("شرح عربي واضح للدرس.", "توضيح عربي للمفهوم مع مثال 'How'.");
+    const rewrite = vi.fn();
+    await expect(withArabicCorrection(valid, rewrite)).resolves.toBe(valid);
+    expect(rewrite).not.toHaveBeenCalled();
+    await expect(withArabicCorrection(
+      arabicResult("English only.", "Another English paragraph."),
+      async () => arabicResult("Still English.", "No Arabic here.")
+    )).rejects.toThrow("Arabic-language threshold");
+  });
 });
