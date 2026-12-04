@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { cleanBase64, cleanGeminiModelName, generateWithFallback, parseGeminiJson, diagnosticCodeForStatus, GEMINI_MODELS, rankAvailableGeminiModels, resetGeminiModelCache, hasSufficientArabic, withArabicCorrection } from "../server/gemini";
-import { analysisSchema, normalizeAnalysis } from "../server/index";
+import { analysisSchema, normalizeAnalysis, buildLessonLanguageInstructions, isEnglishLanguageLesson, hasBilingualEnglishStudyContent, hasArabicOnlyStudyContent } from "../server/index";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Flashcards, Quiz } from "../src/learning-studio";
 
 describe("Gemini image payload and model fallback", () => {
   it("sends inline_data with plain base64 and the correct mime_type", async () => {
@@ -177,5 +180,43 @@ describe("Arabic explanation language guard", () => {
       arabicResult("English only.", "Another English paragraph."),
       async () => arabicResult("Still English.", "No Arabic here.")
     )).rejects.toThrow("Arabic-language threshold");
+  });
+});
+
+describe("Bilingual English flashcards and quiz rendering", () => {
+  it("provides distinct English-lesson bilingual and Arabic-subject-only prompt rules", () => {
+    const prompt = buildLessonLanguageInstructions();
+    expect(prompt).toContain("السطر الأول هو العبارة أو السؤال الإنجليزي الأصلي");
+    expect(prompt).toContain("السطر الثاني ترجمته العربية الواضحة مباشرة");
+    expect(prompt).toContain("quiz.explanation عربياً واضحاً");
+    expect(prompt).toContain("العلوم أو الاجتماعيات أو التربية الإسلامية أو الرياضيات بالعربية");
+    expect(isEnglishLanguageLesson("اللغة الإنجليزية", "", "")).toBe(true);
+    expect(isEnglishLanguageLesson("العلوم", "علوم", "present simple")).toBe(false);
+    expect(isEnglishLanguageLesson("مادة أخرى", "English", "")).toBe(true);
+  });
+
+  it("validates two-line bilingual cards and quiz questions but rejects English-only or malformed lines", () => {
+    const english = {
+      flashcards: [{ front: "How much does it weigh?\nكم يبلغ وزنه؟", back: "It weighs 5 kg.\nيبلغ وزنه خمسة كيلوغرامات." }],
+      quiz: [{ question: "Choose the correct answer.\nاختر الإجابة الصحيحة." }]
+    };
+    expect(hasBilingualEnglishStudyContent(english)).toBe(true);
+    expect(hasBilingualEnglishStudyContent({ ...english, quiz: [{ question: "Choose the correct answer." }] })).toBe(false);
+    expect(hasArabicOnlyStudyContent({ flashcards: [{ front: "ما الوزن؟", back: "خمسة كيلوغرامات." }], quiz: [{ question: "اختر الإجابة الصحيحة." }] })).toBe(true);
+    expect(hasArabicOnlyStudyContent(english)).toBe(false);
+  });
+
+  it("renders line-break preserving containers for flashcard front/back and quiz questions", () => {
+    const cardHtml = renderToStaticMarkup(createElement(Flashcards, {
+      items: [{ front: "How much does it weigh?\nكم يبلغ وزنه؟", back: "It weighs 5 kg.\nيبلغ وزنه خمسة كيلوغرامات." }]
+    }));
+    const quizHtml = renderToStaticMarkup(createElement(Quiz, {
+      items: [{ question: "How much does it weigh?\nكم يبلغ وزنه؟", options: ["5 kg", "10 kg"], answer: "5 kg", explanation: "الإجابة الصحيحة هي خمسة كيلوغرامات." }],
+      lessonTitle: "English lesson"
+    }));
+    expect(cardHtml).toContain('class="whitespace-pre-line"');
+    expect(cardHtml).toContain("How much does it weigh?\nكم يبلغ وزنه؟");
+    expect(quizHtml).toContain('class="whitespace-pre-line"');
+    expect(quizHtml).toContain("How much does it weigh?\nكم يبلغ وزنه؟");
   });
 });
